@@ -34,6 +34,10 @@ An open-source, local-first alternative to Nothing's Essential Space for Android
 
 ## Get started
 
+<p align="center">
+  <a href="https://rookieenough.github.io/Orion-Data/app/?id=open-essential-tv"><img src="assets/badges/orion-store.png" alt="Get it on Orion Store" width="280"></a>
+</p>
+
 1. Install **OpenEssential-release.apk** from this repository's **Releases** page.
 2. Open **Settings → On-device AI** and download or import the model pack, approximately **928 MB**. Downloads use Wi-Fi by default and verify each file's size and SHA-256.
 3. Run **Check the engine**, then choose the capture shortcuts you want to enable.
