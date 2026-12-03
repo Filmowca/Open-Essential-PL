@@ -70,6 +70,11 @@ The app uses Kotlin 2.1.0, Compose, Android Gradle Plugin 8.7.3 and PDFBox-Andro
 
 *Star growth as of December 2026 (snapshot).*
 
+## Contributors
+
+- **[X0D4N](https://github.com/X0D4N)** - creator and maintainer.
+- **[Codex](https://github.com/openai/codex)** (OpenAI) - AI pair-programming contributor; co-built parts of the app.
+
 ## Credits and license
 
 - **Qwen team**: Qwen3.5-0.8B text and vision model. **Unsloth**: GGUF conversion and quantization.
