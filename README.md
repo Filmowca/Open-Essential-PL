@@ -62,6 +62,14 @@ powershell -ExecutionPolicy Bypass -File tools\fetch-engines.ps1
 
 The app uses Kotlin 2.1.0, Compose, Android Gradle Plugin 8.7.3 and PDFBox-Android. Native inference is CPU-based. See [Build guide](docs/BUILDING.md) for project structure and release signing.
 
+## Star History
+
+<p align="center">
+  <img src="assets/star-history-2026-12.svg" alt="Open Essential star history chart" width="600">
+</p>
+
+*Star growth as of December 2026 (snapshot).*
+
 ## Credits and license
 
 - **Qwen team**: Qwen3.5-0.8B text and vision model. **Unsloth**: GGUF conversion and quantization.
