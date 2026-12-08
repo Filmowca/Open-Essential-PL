@@ -16,7 +16,7 @@ object AudioDecode {
         val ex = MediaExtractor()
         ex.setDataSource(path)
         val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
-            ?: run { ex.release(); throw AiException("No audio track found in this file.") }
+            ?: run { ex.release(); throw AiException("Nie znaleziono ścieżki dźwiękowej w tym pliku.") }
         ex.selectTrack(track)
         val inFmt = ex.getTrackFormat(track)
         val codec = MediaCodec.createDecoderByType(inFmt.getString(MediaFormat.KEY_MIME)!!)

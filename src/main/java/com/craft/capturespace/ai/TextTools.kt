@@ -47,7 +47,7 @@ object Chunker {
             out += t.substring(i, end).trim()
             i = end
         }
-        if (i < t.length) out[out.size - 1] = out.last() + "\n[The rest of this document (${t.length - i} characters) was not analysed.]"
+        if (i < t.length) out[out.size - 1] = out.last() + "\n[Dalsza część dokumentu (${t.length - i} znaków) nie została przeanalizowana.]"
         return out.filter { it.isNotBlank() }
     }
 }
@@ -98,8 +98,8 @@ object WhenFinder {
     private val dmy = Regex("""\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b""")
     private val dMon = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($monthNames)[a-z]*\.?(?:,?\s+(20\d{2}))?\b""", RegexOption.IGNORE_CASE)
     private val monD = Regex("""\b($monthNames)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(20\d{2}))?""", RegexOption.IGNORE_CASE)
-    private val rel = Regex("""\b(day after tomorrow|today|tonight|tomorrow|tmrw)\b""", RegexOption.IGNORE_CASE)
-    private val weekday = Regex("""\b(?:(next|this|on|coming)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)\b""", RegexOption.IGNORE_CASE)
+    private val rel = Regex("""\b(day after tomorrow|today|tonight|tomorrow|tmrw|pojutrze|dzisiaj|dziś|jutro)\b""", RegexOption.IGNORE_CASE)
+    private val weekday = Regex("""\b(?:(next|this|on|coming|w|we|przyszły|przyszłą|przyszłym|najbliższy|najbliższą)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|poniedziałek|wtorek|środa|środę|czwartek|piątek|sobota|sobotę|niedziela|niedzielę)\b""", RegexOption.IGNORE_CASE)
     private val time12 = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
     private val time24 = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
     private val noon = Regex("""\b(noon|midday|midnight)\b""", RegexOption.IGNORE_CASE)
@@ -137,16 +137,22 @@ object WhenFinder {
         }
         rel.findAll(text).forEach { m ->
             add(m.range, when (m.groupValues[1].lowercase(Locale.ROOT)) {
-                "today", "tonight" -> today
-                "day after tomorrow" -> today.plusDays(2)
+                "today", "tonight", "dzisiaj", "dziś" -> today
+                "day after tomorrow", "pojutrze" -> today.plusDays(2)
                 else -> today.plusDays(1)
             })
         }
+        val plDays = mapOf(
+            "poniedziałek" to 0, "wtorek" to 1, "środa" to 2, "środę" to 2,
+            "czwartek" to 3, "piątek" to 4, "sobota" to 5, "sobotę" to 5,
+            "niedziela" to 6, "niedzielę" to 6
+        )
         weekday.findAll(text).forEach { m ->
             val w = m.groupValues[2].lowercase(Locale.ROOT)
-            // Short forms only count with a lead word ("on Sat"), so "sun" or "wed" in a sentence aren't dates.
-            if (w.length <= 5 && w !in days && m.groupValues[1].isEmpty()) return@forEach
-            val idx = days.indexOfFirst { it.startsWith(w.take(3)) }
+            val plIdx = plDays[w]
+            // Short English forms only count with an English lead word ("on Sat"), so "sun" or "we sat" aren't dates.
+            if (plIdx == null && w.length <= 5 && w !in days && m.groupValues[1].lowercase(Locale.ROOT) !in setOf("next", "this", "on", "coming")) return@forEach
+            val idx = plIdx ?: days.indexOfFirst { it.startsWith(w.take(3)) }
             if (idx < 0) return@forEach
             var ahead = (idx + 1 - today.dayOfWeek.value + 7) % 7
             if (ahead == 0) ahead = 7 // "Tuesday" said on a Tuesday means next week's

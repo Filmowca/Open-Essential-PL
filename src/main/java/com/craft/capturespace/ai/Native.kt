@@ -36,15 +36,15 @@ object NativeWhisper {
 /** The engines are built for 64-bit ARM with ARMv8.2 dot product and half-precision maths. */
 internal object CpuCheck {
     val problem: String? by lazy {
-        if (Build.SUPPORTED_64_BIT_ABIS.none { it == "arm64-v8a" }) return@lazy "This phone's processor isn't 64-bit ARM, which the on-device engine needs."
+        if (Build.SUPPORTED_64_BIT_ABIS.none { it == "arm64-v8a" }) return@lazy "Procesor tego telefonu nie jest 64-bitowym układem ARM wymaganym przez lokalny silnik AI."
         val features = try {
             File("/proc/cpuinfo").readLines().filter { it.startsWith("Features") }
                 .flatMap { it.substringAfter(':').trim().split(Regex("\\s+")) }.toSet()
         } catch (_: Exception) { emptySet() }
         when {
             features.isEmpty() -> null // can't tell; let the load try
-            "asimddp" !in features -> "This phone's processor lacks the dot-product instructions the on-device engine is built for."
-            "fphp" !in features || "asimdhp" !in features -> "This phone's processor lacks the half-precision instructions the on-device engine is built for."
+            "asimddp" !in features -> "Procesor tego telefonu nie obsługuje instrukcji dot-product wymaganych przez lokalny silnik AI."
+            "fphp" !in features || "asimdhp" !in features -> "Procesor tego telefonu nie obsługuje instrukcji FP16 wymaganych przez lokalny silnik AI."
             else -> null
         }
     }
@@ -55,6 +55,6 @@ private fun loadLib(name: String): String? {
     return try {
         System.loadLibrary(name); null
     } catch (e: UnsatisfiedLinkError) {
-        "The on-device engine isn't available for this phone's processor."
+        "Lokalny silnik AI nie jest dostępny dla procesora tego telefonu."
     }
 }

@@ -9,10 +9,10 @@ import com.craft.capturespace.App
  * The answer is saved as the "Fetch previews for links I share" setting and can be changed there.
  */
 object LinkConsent {
-    const val TITLE = "Fetch link previews?"
-    const val MESSAGE = "To describe links you share, Open Essential can read the public page of that link: its title, " +
-        "description and preview picture. Only the link's address is requested; your captures and notes are never sent. " +
-        "Posts that need a login or are private are not read.\n\nYou can change this any time in Settings › Links."
+    const val TITLE = "Pobierać podglądy linków?"
+    const val MESSAGE = "Aby lepiej opisywać udostępniane linki, Open Essential może odczytywać publiczne dane strony: jej tytuł, " +
+        "opis oraz miniaturę podglądu. Wysyłane jest wyłącznie żądanie pod adres linku — Twoje notatki i nagrania nigdy nie opuszczają telefonu. " +
+        "Treści prywatne i wymagające logowania są pomijane.\n\nMożesz to w każdej chwili zmienić w Ustawienia › Linki."
 
     fun show(a: Activity, onAnswer: (Boolean) -> Unit) {
         var answered = false
@@ -26,8 +26,8 @@ object LinkConsent {
         AlertDialog.Builder(a)
             .setTitle(TITLE)
             .setMessage(MESSAGE)
-            .setPositiveButton("Fetch previews") { _, _ -> answer(true) }
-            .setNegativeButton("Not now") { _, _ -> answer(false) }
+            .setPositiveButton("Pobieraj podglądy") { _, _ -> answer(true) }
+            .setNegativeButton("Nie teraz") { _, _ -> answer(false) }
             // Dismissed without a choice: nothing is fetched and the question comes back next time.
             .setOnCancelListener { if (!answered) { answered = true; onAnswer(false); App.instance.settings.linkPreviews = "ask" } }
             .show()

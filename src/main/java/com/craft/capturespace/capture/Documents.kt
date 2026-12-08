@@ -22,13 +22,13 @@ import java.io.File
 object Documents {
     const val MAX_CHARS = 200_000
 
-    val SUPPORTED = listOf("PDF (.pdf; a scanned PDF is read from its first page)", "Word (.docx)", "Excel (.xlsx)", "PowerPoint (.pptx)",
-        "Plain text (.txt)", "Markdown (.md)", "CSV (.csv)", "HTML (.html)", "JSON (.json)")
+    val SUPPORTED = listOf("PDF (.pdf; skany PDF są odczytywane z pierwszej strony)", "Word (.docx)", "Excel (.xlsx)", "PowerPoint (.pptx)",
+        "Zwykły tekst (.txt)", "Markdown (.md)", "CSV (.csv)", "HTML (.html)", "JSON (.json)")
 
-    /** "PDF", "Word document"... for the capture's details. */
+    /** Polska nazwa formatu w szczegółach notatki. */
     fun label(kind: String): String = when (kind) {
-        "pdf" -> "PDF"; "docx" -> "Word document"; "xlsx" -> "Excel workbook"; "pptx" -> "PowerPoint presentation"
-        "json" -> "JSON"; "html" -> "Web page (HTML)"; "csv" -> "CSV table"; "md" -> "Markdown"; else -> "Text file"
+        "pdf" -> "PDF"; "docx" -> "Dokument Word"; "xlsx" -> "Arkusz Excel"; "pptx" -> "Prezentacja PowerPoint"
+        "json" -> "JSON"; "html" -> "Strona WWW (HTML)"; "csv" -> "Tabela CSV"; "md" -> "Markdown"; else -> "Plik tekstowy"
     }
 
     sealed class Result {
@@ -61,22 +61,22 @@ object Documents {
         when (kind) {
             "pdf" -> pdf(ctx, file)
             "docx", "xlsx", "pptx" -> OfficeText.read(file, kind, MAX_CHARS).let { Result.Text(it.text, it.pages, it.title, it.unit) }
-            "legacy" -> Result.Unsupported("Unsupported file type: the old Office formats (.doc, .xls, .ppt) can't be read. Save it as .docx, .xlsx or .pptx and share it again.")
+            "legacy" -> Result.Unsupported("Nieobsługiwany typ pliku: starsze formaty Office (.doc, .xls, .ppt) nie są wspierane. Zapisz plik jako .docx, .xlsx lub .pptx i udostępnij ponownie.")
             "json" -> Result.Text(json(file.readText()))
             "html" -> Result.Text(Html.fromHtml(file.readText(), Html.FROM_HTML_MODE_LEGACY).toString())
             "csv" -> Result.Text(csv(file.readText()))
             else -> Result.Text(file.readText())
         }.let { if (it is Result.Text) it.copy(text = it.text.trim().take(MAX_CHARS)) else it }
     } catch (e: OfficeText.Unreadable) {
-        Result.Unsupported(e.message ?: "This file couldn't be read.")
+        Result.Unsupported(e.message ?: "Nie udało się odczytać tego pliku.")
     } catch (e: java.util.zip.ZipException) {
-        Result.Unsupported("This file is damaged or isn't really a ${label(kind)}.")
+        Result.Unsupported("Plik jest uszkodzony lub nie jest prawidłowym plikiem ${label(kind)}.")
     } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
-        Result.Unsupported("This PDF is protected with a password, so it can't be read.")
+        Result.Unsupported("Ten plik PDF jest chroniony hasłem i nie można go odczytać.")
     } catch (e: OutOfMemoryError) {
-        Result.Unsupported("This file is too large to read on this phone.")
+        Result.Unsupported("Ten plik jest zbyt duży, aby odczytać go na telefonie.")
     } catch (e: Exception) {
-        Result.Unsupported("This file couldn't be read (${e.javaClass.simpleName}).")
+        Result.Unsupported("Nie udało się odczytać pliku (${e.javaClass.simpleName}).")
     }
 
     private fun pdf(ctx: Context, file: File): Result {
@@ -94,7 +94,7 @@ object Documents {
         val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         val r = PdfRenderer(fd)
         try {
-            if (r.pageCount == 0) return Result.Unsupported("This PDF has no pages.")
+            if (r.pageCount == 0) return Result.Unsupported("Ten plik PDF nie zawiera żadnych stron.")
             val p = r.openPage(0)
             try {
                 val scale = 1600f / maxOf(p.width, p.height)

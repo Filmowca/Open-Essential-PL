@@ -94,9 +94,9 @@ object LocalAi {
     val statusLine: String
         get() = when {
             engineProblem != null -> engineProblem!!
-            !Models.allReady() -> "Import or download the three model files to analyse captures on this phone."
-            !proven -> "Engine included. It hasn't been checked on this phone yet: run \"Check the engine\" in Settings › On-device AI."
-            else -> "Captures are analysed on this phone."
+            !Models.allReady() -> "Pobierz lub zaimportuj trzy pliki modeli, aby analizować notatki offline na tym telefonie."
+            !proven -> "Silnik gotowy. Nie został jeszcze przetestowany na tym telefonie — uruchom „Sprawdź silnik” w Ustawienia › Modele AI na urządzeniu."
+            else -> "Notatki i nagrania są analizowane lokalnie na tym telefonie."
         }
 
     fun busy(): Boolean = busyHandle.first != 0L
@@ -106,13 +106,13 @@ object LocalAi {
     private fun ensureLlama(ctx: Context): Long {
         if (llama != 0L) return llama
         engineProblem?.let { throw AiException(it) }
-        if (!Models.allReady()) throw AiException("The model files aren't installed yet.")
+        if (!Models.allReady()) throw AiException("Pliki modeli AI nie zostały jeszcze zainstalowane.")
         if (whisper != 0L) { NativeWhisper.nativeFree(whisper); whisper = 0L }
         val t0 = SystemClock.elapsedRealtime()
         val h = try {
             NativeLlama.nativeLoad(Models.file(ctx, Models.ANALYSIS).path, Models.file(ctx, Models.VISION).path, N_CTX, threads())
         } catch (e: OutOfMemoryError) { 0L }
-        if (h == 0L) throw AiException(NativeLlama.nativeLastError().ifBlank { "The model couldn't be loaded." })
+        if (h == 0L) throw AiException(NativeLlama.nativeLastError().ifBlank { "Nie udało się wczytać modelu tekstowego." })
         Log.i(TAG, "text+vision engine loaded in ${SystemClock.elapsedRealtime() - t0} ms; ${memLine()}")
         llama = h
         return h
@@ -121,10 +121,10 @@ object LocalAi {
     private fun ensureWhisper(ctx: Context): Long {
         if (whisper != 0L) return whisper
         engineProblem?.let { throw AiException(it) }
-        if (Models.state[Models.SPEECH.name] != ModelState.Ready) throw AiException("The speech model isn't installed yet.")
+        if (Models.state[Models.SPEECH.name] != ModelState.Ready) throw AiException("Model rozpoznawania mowy nie został jeszcze zainstalowany.")
         if (llama != 0L) { NativeLlama.nativeFree(llama); llama = 0L }
         val h = try { NativeWhisper.nativeLoad(Models.file(ctx, Models.SPEECH).path) } catch (e: OutOfMemoryError) { 0L }
-        if (h == 0L) throw AiException(NativeWhisper.nativeLastError().ifBlank { "The speech model couldn't be loaded." })
+        if (h == 0L) throw AiException(NativeWhisper.nativeLastError().ifBlank { "Nie udało się wczytać modelu rozpoznawania mowy." })
         Log.i(TAG, "speech engine loaded; ${memLine()}")
         whisper = h
         return whisper
@@ -150,9 +150,9 @@ object LocalAi {
                 Log.i(TAG, "${if (rgb != null) "image" else "text"} task took ${SystemClock.elapsedRealtime() - t0} ms; ${memLine()}")
                 String(out, Charsets.UTF_8).replace("<think>", "").replace("</think>", "").trim()
             } catch (e: RuntimeException) {
-                throw AiException(e.message ?: "The model stopped with an error.")
+                throw AiException(e.message ?: "Model zatrzymał się z błędem.")
             } catch (e: OutOfMemoryError) {
-                close(); throw AiException("Not enough memory on this phone for this input.")
+                close(); throw AiException("Za mało wolnej pamięci RAM w telefonie dla tego materiału.")
             } finally { busyHandle = 0L to "" }
         }
 
@@ -166,12 +166,12 @@ object LocalAi {
 
     data class Transcript(val language: String, val text: String)
 
-    /** Speech to text; [language] is a whisper code ("en", "hi", "ml"...) or "auto". */
-    fun transcribeAudio(ctx: Context, path: String, language: String = "auto"): Transcript {
+    /** Zamiana mowy na tekst; [language] to kod języka Whisper ("pl", "en"...) lub "auto". Domyślnie polski ("pl"). */
+    fun transcribeAudio(ctx: Context, path: String, language: String = "pl"): Transcript {
         val pcm = try { AudioDecode.to16kMono(path) } catch (e: AiException) { throw e } catch (e: Exception) {
-            throw AiException("This recording couldn't be decoded (${e.javaClass.simpleName}).")
+            throw AiException("Nie udało się zdekodować nagrania (${e.javaClass.simpleName}).")
         }
-        if (pcm.isEmpty()) throw AiException("The recording is empty.")
+        if (pcm.isEmpty()) throw AiException("Nagranie jest puste.")
         return synchronized(lock) {
             val handle = ensureWhisper(ctx)
             busyHandle = handle to "whisper"
@@ -181,7 +181,7 @@ object LocalAi {
                 Log.i(TAG, "speech task: ${pcm.size / AudioDecode.RATE} s audio in ${SystemClock.elapsedRealtime() - t0} ms; ${memLine()}")
                 Transcript(raw.substringBefore('\n'), raw.substringAfter('\n', "").trim())
             } catch (e: RuntimeException) {
-                throw AiException(e.message ?: "Speech recognition failed.")
+                throw AiException(e.message ?: "Rozpoznawanie mowy nie powiodło się.")
             } finally {
                 busyHandle = 0L to ""
                 NativeWhisper.nativeFree(handle); whisper = 0L // free its memory before the notes step
@@ -228,11 +228,11 @@ object LocalAi {
         val t2 = SystemClock.elapsedRealtime()
         val okText = text.contains("42")
         val okImage = seen.uppercase().contains("KEYS")
-        val report = "Text: \"${text.take(40)}\" (${t1 - t0} ms) ${if (okText) "OK" else "unexpected"}. " +
-            "Picture: \"${seen.take(60)}\" (${t2 - t1} ms) ${if (okImage) "OK" else "unexpected"}. ${memLine()}."
+        val report = "Tekst: „${text.take(40)}” (${t1 - t0} ms) ${if (okText) "OK" else "nieoczekiwany wynik"}. " +
+            "Obraz: „${seen.take(60)}” (${t2 - t1} ms) ${if (okImage) "OK" else "nieoczekiwany wynik"}. ${memLine()}."
         Log.i(TAG, "self-test: text=${okText} image=${okImage} ${t1 - t0}ms/${t2 - t1}ms ${memLine()}")
         if (okText && okImage) App.instance.settings.prefs.edit().putBoolean(provenKey(), true).apply()
-        return (if (okText && okImage) "Passed. " else "Did not pass. ") + report
+        return (if (okText && okImage) "Test zaliczony. " else "Test niezaliczony. ") + report
     }
 }
 

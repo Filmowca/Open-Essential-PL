@@ -62,9 +62,9 @@ data class Card(
     val displayTitle: String
         get() = title.ifBlank {
             when (type) {
-                TYPE_VOICE -> "Voice recording"
-                TYPE_IMAGE -> "Image"
-                else -> note.lineSequence().firstOrNull { it.isNotBlank() }?.take(60) ?: "Note"
+                TYPE_VOICE -> "Nagranie głosowe"
+                TYPE_IMAGE -> "Obraz"
+                else -> note.lineSequence().firstOrNull { it.isNotBlank() }?.take(60) ?: "Notatka"
             }
         }
 

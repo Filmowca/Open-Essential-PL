@@ -103,11 +103,11 @@ object Importer {
         } catch (_: Exception) { null }
         val kind = Documents.kind(mime, name)
         android.util.Log.i("OE-import", "document mime=$mime ext=${name?.substringAfterLast('.', "")?.take(8)} kind=$kind") // no names or content
-        kind ?: return null to "This file type isn't supported. Supported: ${Documents.SUPPORTED.joinToString()}."
-        val f = copy(ctx, uri, kind) ?: return null to "The file couldn't be read."
+        kind ?: return null to "Ten typ pliku nie jest obsługiwany. Obsługiwane: ${Documents.SUPPORTED.joinToString()}."
+        val f = copy(ctx, uri, kind) ?: return null to "Nie udało się odczytać pliku."
         return when (val r = Documents.extract(ctx, f, kind)) {
             is Documents.Result.Text -> {
-                if (r.text.isBlank()) { f.delete(); null to "The file has no text." }
+                if (r.text.isBlank()) { f.delete(); null to "Plik nie zawiera tekstu." }
                 else {
                     val header = name?.let { "$it\n\n" } ?: ""
                     // Type, pages and the title stored in the file are facts from the parser, shown as they are.
@@ -117,7 +117,7 @@ object Importer {
                 }
             }
             is Documents.Result.Scanned -> {
-                val note = "${name ?: "Scanned PDF"}: page 1 of ${r.pages} (scanned, read as a picture)"
+                val note = "${name ?: "Zeskanowany PDF"}: strona 1 z ${r.pages} (skan odczytany jako obraz)"
                 bitmap(ctx, r.firstPage, sourceApp, note) to null
             }
             is Documents.Result.Unsupported -> { f.delete(); null to r.reason }

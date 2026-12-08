@@ -9,14 +9,21 @@ import android.os.Bundle
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,25 +34,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.craft.capturespace.App
+import com.craft.capturespace.shortcuts.Haptics
 import com.craft.capturespace.shortcuts.KeyService
 import com.craft.capturespace.shortcuts.KeyTiming
 import com.craft.capturespace.ui.*
-import com.craft.capturespace.ui.Icon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Quick capture, shown over whatever is on screen. Every shortcut opens it:
+ * Panel szybkiego przechwytywania (Material Design 3), otwierany przez przycisk FAB,
+ * kafelek w Szybkich ustawieniach, skróty klawiszy lub asystenta.
  * mode = menu | screenshot | voice | note | photo | gallery.
  */
 class CaptureActivity : ComponentActivity() {
@@ -53,15 +62,13 @@ class CaptureActivity : ComponentActivity() {
     private var photoFile: File? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) Recording.start(this) else { toast("Microphone permission is needed to record"); mode = "menu" }
+        if (ok) Recording.start(this) else { toast("Aby nagrywać głos, przyznaj uprawnienie do mikrofonu"); mode = "menu" }
     }
-    /** Asked from the photo screen's mic; recording starts on the next hold, not now. */
     private val micPermission2 = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) toast("Microphone permission is needed for a voice note")
+        if (!ok) toast("Uprawnienie do mikrofonu jest potrzebne do nagrania notatki głosowej")
     }
-    private val takePhoto =registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = photoFile
-        // As in the original (picture 18): show the photo framed in red with an "Add a note" bar.
         if (ok && f != null && f.length() > 0) mode = "photo_note"
         else { f?.delete(); mode = "menu" }
     }
@@ -69,21 +76,23 @@ class CaptureActivity : ComponentActivity() {
         if (uri == null) { mode = "menu"; return@registerForActivityResult }
         val ctx = applicationContext
         App.instance.scope.launch { Importer.imageUri(ctx, uri) }
-        toast("Saved to Open Essential"); finish()
+        toast("Zapisano w Open Essential"); finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
-        // A capture started from the notification shortcut: the same short vibration as the other shortcuts.
-        if (savedInstanceState == null) intent?.getStringExtra(EXTRA_HAPTIC)?.let { com.craft.capturespace.shortcuts.Haptics.shortcut(this, it) }
-        // Android may close this app while the camera is open; the camera's answer then arrives
-        // in a new instance, which must still know which file the photo was written to.
+        if (savedInstanceState == null) intent?.getStringExtra(EXTRA_HAPTIC)?.let { Haptics.shortcut(this, it) }
         val restoredPhoto = savedInstanceState?.getString(KEY_PHOTO)?.let { File(it) }
-        if (restoredPhoto != null) { photoFile = restoredPhoto; mode = savedInstanceState.getString(KEY_MODE) ?: "busy" }
-        else handle(intent)
+        if (restoredPhoto != null) {
+            photoFile = restoredPhoto
+            mode = savedInstanceState.getString(KEY_MODE) ?: "busy"
+        } else {
+            handle(intent)
+        }
+        val s = App.instance.settings
         setContent {
-            SpaceTheme(App.instance.settings.theme) { Sheet() }
+            SpaceTheme(mode = s.theme, dynamicColor = s.dynamicColors) { Sheet() }
         }
     }
 
@@ -134,27 +143,56 @@ class CaptureActivity : ComponentActivity() {
         val f = App.instance.repo.newFile("jpg")
         photoFile = f
         val uri = FileProvider.getUriForFile(this, "com.craft.capturespace.files", f)
-        try { takePhoto.launch(uri) } catch (e: Exception) { toast("No camera app found"); mode = "menu" }
+        try {
+            takePhoto.launch(uri)
+        } catch (e: Exception) {
+            toast("Nie znaleziono aplikacji aparatu")
+            mode = "menu"
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(applicationContext, s, Toast.LENGTH_SHORT).show()
 
     @Composable
     private fun Sheet() {
-        val t = LocalTones.current
-        Box(Modifier.fillMaxSize().clickable(enabled = mode == "menu" || mode == "needs_service") { finish() }, contentAlignment = Alignment.BottomCenter) {
+        val cs = MaterialTheme.colorScheme
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(enabled = mode == "menu" || mode == "needs_service") { finish() },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             if (mode == "busy") return@Box
             if (mode == "photo_note") { PhotoNotePanel(); return@Box }
-            Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(10.dp)
-                    .clip(RoundedCornerShape(28.dp)).background(t.bg)
-                    .clickable(enabled = false) {}.padding(20.dp)
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = cs.surfaceContainerLow,
+                tonalElevation = 4.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(12.dp)
+                    .clickable(enabled = false) {},
             ) {
-                when (mode) {
-                    "voice" -> VoicePanel()
-                    "note" -> NotePanel()
-                    "needs_service" -> ServicePanel()
-                    else -> MenuPanel()
+                Column(Modifier.padding(22.dp)) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = 14.dp)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(cs.outlineVariant)
+                    )
+                    when (mode) {
+                        "voice" -> VoicePanel()
+                        "note" -> NotePanel()
+                        "needs_service" -> ServicePanel()
+                        else -> MenuPanel()
+                    }
                 }
             }
         }
@@ -162,48 +200,62 @@ class CaptureActivity : ComponentActivity() {
 
     @Composable
     private fun MenuPanel() {
-        val t = LocalTones.current
+        val cs = MaterialTheme.colorScheme
         Row(verticalAlignment = Alignment.CenterVertically) {
-            DotText("CAPTURE", dot = 3.dp)
+            Text("Dodaj do Open Essential", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             Spacer(Modifier.weight(1f))
-            Text("Open space", color = t.text2, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
-                startActivity(Intent(this@CaptureActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish()
-            }.padding(8.dp))
+            Text(
+                "Otwórz aplikację",
+                color = cs.primary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        startActivity(Intent(this@CaptureActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        finish()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Big(Ico.Screen, "Screen", Modifier.weight(1f)) { start("screenshot") }
-            Big(Ico.Mic, "Voice", Modifier.weight(1f)) { start("voice") }
-            Big(Ico.Note, "Note", Modifier.weight(1f)) { start("note") }
+            Big(Ico.Mic, "Nagraj głos", primary = true, Modifier.weight(1f)) { start("voice") }
+            Big(Ico.Note, "Notatka", primary = false, Modifier.weight(1f)) { start("note") }
+            Big(Ico.Screen, "Zrzut ekranu", primary = false, Modifier.weight(1f)) { start("screenshot") }
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Big(Ico.Camera, "Take photo", Modifier.weight(1f)) { start("photo") }
-            Big(Ico.Image, "From photos", Modifier.weight(1f)) { start("gallery") }
+            Big(Ico.Camera, "Zrób zdjęcie", primary = false, Modifier.weight(1f)) { start("photo") }
+            Big(Ico.Image, "Z galerii", primary = false, Modifier.weight(1f)) { start("gallery") }
         }
     }
 
     @Composable
-    private fun Big(icon: Ico, label: String, modifier: Modifier, onClick: () -> Unit) {
-        val t = LocalTones.current
-        Column(
-            modifier.clip(RoundedCornerShape(18.dp)).background(t.card).clickable(onClick = onClick).padding(vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    private fun Big(icon: Ico, label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+        val cs = MaterialTheme.colorScheme
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = if (primary) cs.primaryContainer else cs.surfaceContainerHigh,
+            modifier = modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
         ) {
-            Icon(icon, t.text, 26.dp)
-            Spacer(Modifier.height(8.dp))
-            Text(label, fontSize = 13.sp, color = t.text)
+            Column(
+                Modifier.padding(vertical = 18.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, if (primary) cs.onPrimaryContainer else cs.primary, 26.dp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (primary) cs.onPrimaryContainer else cs.onSurface,
+                )
+            }
         }
     }
 
-    /**
-     * The photo just taken, framed in red, with the dark "Add a note" bar, as in the reference
-     * videos: type a note, or press and hold the mic to talk (the bar turns red with a live
-     * waveform and timer; letting go keeps the voice note with the photo). The arrow, or Back,
-     * saves it, and the card shrinks up and fades out before the screen closes.
-     */
     @Composable
     private fun PhotoNotePanel() {
+        val cs = MaterialTheme.colorScheme
         val f = photoFile ?: return
         var text by remember { mutableStateOf("") }
         var voice by remember { mutableStateOf<Pair<File, Long>?>(null) }
@@ -219,103 +271,155 @@ class CaptureActivity : ComponentActivity() {
             android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = s })
                 ?.asImageBitmap()
         }
-        // Entry: the picture settles into its frame. Exit: it shrinks upwards and fades.
-        val shown = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+        val shown = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { shown.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
         val save: () -> Unit = save@{
             if (leaving || holding) return@save
             leaving = true
             val v = voice
             Importer.imageFile(this@CaptureActivity, f, text.trim(), audio = v?.first, audioMs = v?.second ?: 0)
             scope.launch {
-                shown.animateTo(0f, androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                toast("Saved to Open Essential"); finish()
+                shown.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+                toast("Zapisano w Open Essential"); finish()
             }
         }
         val micGranted = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
-        androidx.activity.compose.BackHandler { save() }
+        BackHandler { save() }
         DisposableEffect(Unit) { onDispose { if (holding) Recording.cancel(applicationContext) } }
         val p = shown.value
+
         Column(
-            Modifier.fillMaxSize().background(Color(0xFF111111)).statusBarsPadding().navigationBarsPadding().imePadding().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier
+                .fillMaxSize()
+                .background(cs.scrim.copy(alpha = 0.85f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (bmp != null) androidx.compose.foundation.Image(
-                    bmp, contentDescription = "Photo just taken",
-                    modifier = Modifier.fillMaxWidth(0.8f).aspectRatio(bmp.width.toFloat() / bmp.height)
-                        .graphicsLayer {
-                            val s = if (leaving) 0.55f + 0.45f * p else 1.06f - 0.06f * p
-                            scaleX = s; scaleY = s; alpha = p
-                            translationY = if (leaving) -(1f - p) * size.height * 0.35f else 0f
-                        }
-                        .border(3.dp, Palette.Red, RoundedCornerShape(22.dp)).padding(3.dp).clip(RoundedCornerShape(19.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                )
+                if (bmp != null) {
+                    Image(
+                        bmp,
+                        contentDescription = "Zrobione zdjęcie",
+                        modifier = Modifier
+                            .fillMaxWidth(0.84f)
+                            .aspectRatio(bmp.width.toFloat() / bmp.height)
+                            .graphicsLayer {
+                                val s = if (leaving) 0.55f + 0.45f * p else 1.06f - 0.06f * p
+                                scaleX = s; scaleY = s; alpha = p
+                                translationY = if (leaving) -(1f - p) * size.height * 0.35f else 0f
+                            }
+                            .border(2.dp, cs.primary, RoundedCornerShape(24.dp))
+                            .padding(2.dp)
+                            .clip(RoundedCornerShape(22.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
             }
             Spacer(Modifier.height(16.dp))
-            val barColor by androidx.compose.animation.animateColorAsState(if (holding) Palette.Red else Palette.InputBar, label = "bar")
+            val barColor by animateColorAsState(if (holding) cs.primary else cs.surfaceContainerHigh, label = "bar")
+            val barContentColor = if (holding) cs.onPrimary else cs.onSurface
             Row(
-                Modifier.fillMaxWidth(if (leaving) 0.4f + 0.6f * p else 1f).heightIn(min = 56.dp)
+                Modifier
+                    .fillMaxWidth(if (leaving) 0.4f + 0.6f * p else 1f)
+                    .heightIn(min = 58.dp)
                     .graphicsLayer { alpha = if (leaving) p else 1f }
-                    .clip(RoundedCornerShape(30.dp)).background(barColor).padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(barColor)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                val ink = Color.White
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).pointerInput(Unit) {
-                        detectTapGestures(onPress = {
-                            if (!micGranted()) { micPermission2.launch(Manifest.permission.RECORD_AUDIO); return@detectTapGestures }
-                            voice?.first?.delete(); voice = null
-                            holding = true
-                            Recording.start(this@CaptureActivity)
-                            tryAwaitRelease()
-                            // The recorder starts in a service; give it a moment if the press was very short.
-                            var waited = 0
-                            while (!Recording.active && waited < 1500) { delay(50); waited += 50 }
-                            voice = if (Recording.active) Recording.stopToFile(this@CaptureActivity) else { Recording.cancel(this@CaptureActivity); null }
-                            holding = false
-                            if (voice == null) toast("Hold the mic while you talk")
-                        })
-                    },
-                    contentAlignment = Alignment.Center
-                ) { Icon(Ico.Mic, if (holding) ink else Palette.InputText, 20.dp) }
-                Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                    Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(if (holding) cs.onPrimary.copy(alpha = 0.2f) else cs.primaryContainer)
+                        .pointerInput(Unit) {
+                            detectTapGestures(onPress = {
+                                if (!micGranted()) { micPermission2.launch(Manifest.permission.RECORD_AUDIO); return@detectTapGestures }
+                                voice?.first?.delete(); voice = null
+                                holding = true
+                                Recording.start(this@CaptureActivity)
+                                tryAwaitRelease()
+                                var waited = 0
+                                while (!Recording.active && waited < 1500) { delay(50); waited += 50 }
+                                voice = if (Recording.active) Recording.stopToFile(this@CaptureActivity) else { Recording.cancel(this@CaptureActivity); null }
+                                holding = false
+                                if (voice == null) toast("Przytrzymaj mikrofon podczas mówienia")
+                            })
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Ico.Mic, if (holding) cs.onPrimary else cs.onPrimaryContainer, 20.dp)
+                }
+                Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
                     when {
-                        holding -> LiveWave(ink, Modifier.fillMaxWidth().height(20.dp))
+                        holding -> LiveWave(barContentColor, Modifier.fillMaxWidth().height(20.dp))
                         voice != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Voice note " + durationLabel(voice!!.second), color = Palette.InputText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                            Text("Remove", color = Palette.InputText.copy(alpha = 0.7f), fontSize = 13.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { voice?.first?.delete(); voice = null }.padding(6.dp))
-                        }
-                        else -> {
-                            if (text.isEmpty()) Text("Add a note", color = Palette.InputText.copy(alpha = 0.7f), fontSize = 15.sp)
-                            BasicTextField(
-                                text, { text = it },
-                                textStyle = androidx.compose.ui.text.TextStyle(color = Palette.InputText, fontSize = 15.sp),
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Red), maxLines = 4,
-                                modifier = Modifier.fillMaxWidth()
+                            Text(
+                                "Notatka głosowa " + durationLabel(voice!!.second),
+                                color = cs.onSurface,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "Usuń",
+                                color = cs.error,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { voice?.first?.delete(); voice = null }
+                                    .padding(6.dp),
                             )
                         }
+                        else -> TextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            placeholder = { Text("Dodaj notatkę do zdjęcia…") },
+                            maxLines = 4,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
-                if (holding) Text("%02d:%02d".format(recMs / 60000, (recMs / 1000) % 60), color = ink, fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp))
-                else Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Palette.Red).clickable { save() },
-                    contentAlignment = Alignment.Center
-                ) { Text("→", color = ink, fontSize = 20.sp, fontWeight = FontWeight.Medium) }
+                if (holding) {
+                    Text(
+                        "%02d:%02d".format(recMs / 60000, (recMs / 1000) % 60),
+                        color = cs.onPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                } else {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(cs.primary).clickable { save() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Ico.Check, cs.onPrimary, 20.dp)
+                    }
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(if (holding) "Release to keep the voice note" else "Hold the mic to talk · Discard photo",
-                color = Color(0xFFAAAAAA), fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !holding && !leaving) {
-                    voice?.first?.delete(); f.delete(); finish()
-                }.padding(8.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (holding) "Puść, aby zachować notatkę głosową" else "Przytrzymaj mikrofon, aby mówić · Odrzuć zdjęcie",
+                color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = !holding && !leaving) {
+                        voice?.first?.delete(); f.delete(); finish()
+                    }
+                    .padding(8.dp),
+            )
         }
     }
 
-    /** The live microphone level as bars from the left with a dotted line after them. */
     @Composable
     private fun LiveWave(ink: Color, modifier: Modifier) {
         val levels = remember { mutableStateListOf<Float>() }
@@ -323,8 +427,8 @@ class CaptureActivity : ComponentActivity() {
         LaunchedEffect(Recording.active) {
             while (Recording.active) { levels.add(Recording.level()); if (levels.size > 400) levels.removeAt(0); tick++; delay(120) }
         }
-        androidx.compose.foundation.Canvas(modifier) {
-            tick // redraw every sample (also refreshes the timer next to it)
+        Canvas(modifier) {
+            tick
             val step = 4.dp.toPx()
             val slots = (size.width / step).toInt().coerceAtLeast(1)
             val shown = levels.takeLast(slots)
@@ -333,54 +437,53 @@ class CaptureActivity : ComponentActivity() {
                 val x = i * step + step / 2
                 if (i < shown.size) {
                     val h = (shown[i] * size.height).coerceAtLeast(2.dp.toPx())
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(x, mid - h / 2), androidx.compose.ui.geometry.Offset(x, mid + h / 2), 1.6.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
-                } else drawCircle(ink, 0.9.dp.toPx(), androidx.compose.ui.geometry.Offset(x, mid))
+                    drawLine(ink, Offset(x, mid - h / 2), Offset(x, mid + h / 2), 1.8.dp.toPx(), StrokeCap.Round)
+                } else {
+                    drawCircle(ink.copy(alpha = 0.4f), 0.9.dp.toPx(), Offset(x, mid))
+                }
             }
         }
     }
 
     @Composable
     private fun NotePanel() {
-        val t = LocalTones.current
+        val cs = MaterialTheme.colorScheme
         var text by remember { mutableStateOf("") }
         val fr = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(150); fr.requestFocus() }
-        // The original's note bar: a dark pill with a microphone on the left, the text in the
-        // middle and a round red arrow on the right that saves it.
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(30.dp)).background(Palette.InputBar)
-                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable { start("voice") }, contentAlignment = Alignment.Center) {
-                Icon(Ico.Mic, Palette.InputText, 20.dp)
-            }
-            Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                if (text.isEmpty()) Text("Add a note", color = Palette.InputText.copy(alpha = 0.6f), fontSize = 15.sp)
-                androidx.compose.foundation.text.BasicTextField(
-                    value = text, onValueChange = { text = it },
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Palette.InputText, fontSize = 15.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Red),
-                    maxLines = 6,
-                    modifier = Modifier.fillMaxWidth().focusRequester(fr)
-                )
-            }
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(if (text.isNotBlank()) Palette.Red else Palette.Red.copy(alpha = 0.4f))
-                    .clickable(enabled = text.isNotBlank()) {
-                        if (Importer.note(this@CaptureActivity, text) != null) toast("Saved to Open Essential")
-                        finish()
-                    },
-                contentAlignment = Alignment.Center
-            ) { Text("→", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium) }
+
+        Text("Nowa notatka", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("Wpisz treść notatki…") },
+            minLines = 3,
+            maxLines = 8,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().focusRequester(fr),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pill("Anuluj", { finish() }, filled = false)
+            Spacer(Modifier.width(8.dp))
+            IconButton(Ico.Mic, { start("voice") }, tint = cs.primary, description = "Przełącz na nagrywanie")
+            Spacer(Modifier.weight(1f))
+            Pill(
+                "Zapisz",
+                {
+                    if (Importer.note(this@CaptureActivity, text) != null) toast("Zapisano w Open Essential")
+                    finish()
+                },
+                enabled = text.isNotBlank(),
+            )
         }
-        Spacer(Modifier.height(10.dp))
-        Text("Cancel", color = t.text2, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { finish() }.padding(8.dp))
     }
 
+    /** Panel nagrywania głosu w stylu Dyktafonu Google (Material Design 3). */
     @Composable
     private fun VoicePanel() {
-        val t = LocalTones.current
+        val cs = MaterialTheme.colorScheme
         var elapsed by remember { mutableLongStateOf(0L) }
         val levels = remember { mutableStateListOf<Float>() }
         LaunchedEffect(Recording.active) {
@@ -388,93 +491,134 @@ class CaptureActivity : ComponentActivity() {
                 elapsed = Recording.elapsed()
                 levels.add(Recording.level())
                 if (levels.size > 400) levels.removeAt(0)
-                delay(200)
+                delay(180)
             }
         }
-        // The original's recording bar: a red pill with a moving waveform and the time on the right.
-        val ink = Color.White
-        Row(
-            // Slimmer, with a long thin waveform and a small timer, as in picture 20.
-            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(50)).background(Palette.Red).padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Pulse(color = cs.error, size = 10.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Nagrywanie głosu", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "%02d:%02d".format(elapsed / 60000, (elapsed / 1000) % 60),
+                style = MaterialTheme.typography.titleLarge,
+                color = cs.primary,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = cs.primaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth().height(60.dp),
         ) {
-            // As in picture 17: the real sound so far as bars from the left, a dotted line after it.
-            if (Recording.active) androidx.compose.foundation.Canvas(Modifier.weight(1f).height(20.dp)) {
-                val step = 4.dp.toPx()
-                val slots = (size.width / step).toInt().coerceAtLeast(1)
-                val shown = levels.takeLast(slots)
-                val mid = size.height / 2
-                val bw = 1.6.dp.toPx()
-                for (i in 0 until slots) {
-                    val x = i * step + step / 2
-                    if (i < shown.size) {
-                        val h = (shown[i] * size.height).coerceAtLeast(2.dp.toPx())
-                        drawLine(ink, androidx.compose.ui.geometry.Offset(x, mid - h / 2), androidx.compose.ui.geometry.Offset(x, mid + h / 2), bw, androidx.compose.ui.graphics.StrokeCap.Round)
-                    } else drawCircle(ink, 0.9.dp.toPx(), androidx.compose.ui.geometry.Offset(x, mid))
+            Box(Modifier.fillMaxSize().padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+                val waveColor = cs.primary
+                if (Recording.active) {
+                    Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+                        val step = 4.5.dp.toPx()
+                        val slots = (size.width / step).toInt().coerceAtLeast(1)
+                        val shown = levels.takeLast(slots)
+                        val mid = size.height / 2
+                        val bw = 2.dp.toPx()
+                        for (i in 0 until slots) {
+                            val x = i * step + step / 2
+                            if (i < shown.size) {
+                                val h = (shown[i] * size.height).coerceAtLeast(3.dp.toPx())
+                                drawLine(waveColor, Offset(x, mid - h / 2), Offset(x, mid + h / 2), bw, StrokeCap.Round)
+                            } else {
+                                drawCircle(waveColor.copy(alpha = 0.35f), 1.dp.toPx(), Offset(x, mid))
+                            }
+                        }
+                    }
+                } else {
+                    Text("Uruchamianie mikrofonu…", color = cs.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            else Text("Starting…", color = ink, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(12.dp))
-            Text("%02d:%02d".format(elapsed / 60000, (elapsed / 1000) % 60), color = ink, fontSize = 13.sp)
         }
-        Spacer(Modifier.height(12.dp))
+
+        Spacer(Modifier.height(10.dp))
         Text(
-            "Press volume-down once (or the flag) when you hear something important to mark a key moment.",
-            fontSize = 12.sp, color = t.text3
+            "Dotknij flagi (lub naciśnij raz przycisk ściszania), aby oznaczyć ważny moment nagrania.",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = Recording.note, onValueChange = { Recording.note = it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 90.dp),
-            placeholder = { Text("Take note") }, shape = RoundedCornerShape(16.dp),
+            value = Recording.note,
+            onValueChange = { Recording.note = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp),
+            placeholder = { Text("Opcjonalna notatka do nagrania…") },
+            shape = RoundedCornerShape(16.dp),
         )
         if (Recording.marks.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text("Key moments: " + Recording.marks.joinToString("  ") { durationLabel(it) }, fontSize = 12.sp, color = t.text2)
+            Text(
+                "Oznaczone momenty: " + Recording.marks.joinToString("  ") { "⚑ " + durationLabel(it) },
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.primary,
+            )
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pill("Discard", { Recording.cancel(this@CaptureActivity); finish() }, filled = false)
+            Pill("Odrzuć", { Recording.cancel(this@CaptureActivity); finish() }, filled = false)
             Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.size(52.dp).clip(CircleShape).background(t.card).clickable(enabled = Recording.active) { Recording.mark() },
-                contentAlignment = Alignment.Center
-            ) { Icon(Ico.Flag, t.text) }
+            FilledTonalIconButton(
+                onClick = { Haptics.tap(this@CaptureActivity); Recording.mark() },
+                enabled = Recording.active,
+                modifier = Modifier.size(52.dp),
+            ) {
+                Icon(Ico.Flag, cs.onSecondaryContainer)
+            }
             Spacer(Modifier.width(12.dp))
-            Box(
-                Modifier.size(64.dp).clip(CircleShape).background(Palette.Red).clickable(enabled = Recording.active) {
+            FloatingActionButton(
+                onClick = {
+                    if (!Recording.active) return@FloatingActionButton
                     val id = Recording.stopAndSave(this@CaptureActivity)
-                    toast(if (id != null) "Saved to Open Essential" else "No audio detected")
+                    toast(if (id != null) "Zapisano nagranie w Open Essential" else "Nie wykryto dźwięku")
                     finish()
                 },
-                contentAlignment = Alignment.Center
-            ) { Icon(Ico.Stop, Color.White, 26.dp) }
+                shape = RoundedCornerShape(20.dp),
+                containerColor = cs.primary,
+                contentColor = cs.onPrimary,
+                modifier = Modifier.height(56.dp).padding(horizontal = 2.dp),
+            ) {
+                Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ico.Stop, cs.onPrimary, 20.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Zapisz", style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
 
     @Composable
     private fun ServicePanel() {
-        val t = LocalTones.current
-        Text("Turn on the capture buttons", fontWeight = FontWeight.Medium, fontSize = 18.sp, color = t.text)
+        val cs = MaterialTheme.colorScheme
+        Text("Włącz usługę zrzutów ekranu", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         Spacer(Modifier.height(8.dp))
         Text(
-            if (Build.VERSION.SDK_INT < 30) "Capturing the screen directly needs Android 11 or later. Take a screenshot as usual and share it to Open Essential instead."
-            else com.craft.capturespace.ui.A11Y_DISCLOSURE,
-            fontSize = 14.sp, color = t.text2
+            if (Build.VERSION.SDK_INT < 30) "Bezpośredni zapis ekranu wymaga systemu Android 11 lub nowszego. Wykonaj zwykły zrzut ekranu i udostępnij go do Open Essential."
+            else A11Y_DISCLOSURE,
+            style = MaterialTheme.typography.bodyMedium,
+            color = cs.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
         Row {
-            Pill("Not now", { finish() }, filled = false)
+            Pill("Nie teraz", { finish() }, filled = false)
             Spacer(Modifier.weight(1f))
-            if (Build.VERSION.SDK_INT >= 30) Pill("Agree and open settings", {
-                startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish()
-            })
+            if (Build.VERSION.SDK_INT >= 30) {
+                Pill("Otwórz ustawienia", {
+                    startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    finish()
+                })
+            }
         }
     }
 
     companion object {
         const val ACTION = "com.craft.capturespace.action.CAPTURE"
-        /** Which shortcut started the capture, for its haptic tick (absent: no vibration). */
         const val EXTRA_HAPTIC = "haptic"
         private const val KEY_PHOTO = "photo_file"
         private const val KEY_MODE = "mode"

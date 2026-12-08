@@ -27,20 +27,20 @@ object OfficeText {
         val names = zip.entries().asSequence().take(5000).map { it.name }.toList()
         fun part(name: String): ByteArray? {
             val e = zip.getEntry(name) ?: return null
-            if (e.size > MAX_PART) throw Unreadable("A part of this file is too large to read.")
+            if (e.size > MAX_PART) throw Unreadable("Część tego pliku jest zbyt duża, aby ją odczytać.")
             return zip.getInputStream(e).use { it.readCapped(MAX_PART) }
         }
         val title = part("docProps/core.xml")?.let { coreTitle(it) }
         when (kind) {
             "docx" -> {
-                val body = part("word/document.xml") ?: throw Unreadable("This doesn't look like a Word document (word/document.xml is missing).")
+                val body = part("word/document.xml") ?: throw Unreadable("To nie wygląda na prawidłowy dokument Word (brak word/document.xml).")
                 val pages = part("docProps/app.xml")?.let { appNumber(it, "Pages") }
                 Doc(docx(body, maxChars), pages, title, "pages")
             }
             "pptx" -> {
                 val slides = names.mapNotNull { n -> Regex("""^ppt/slides/slide(\d+)\.xml$""").find(n)?.groupValues?.get(1)?.toIntOrNull()?.let { it to n } }
                     .sortedBy { it.first }.take(MAX_PARTS)
-                if (slides.isEmpty()) throw Unreadable("This presentation has no slides.")
+                if (slides.isEmpty()) throw Unreadable("Ta prezentacja nie zawiera żadnych slajdów.")
                 val sb = StringBuilder()
                 for ((i, s) in slides.withIndex()) {
                     if (sb.length >= maxChars) break
@@ -54,7 +54,7 @@ object OfficeText {
                 val sheetNames = part("xl/workbook.xml")?.let { sheetNames(it) } ?: emptyList()
                 val sheets = names.mapNotNull { n -> Regex("""^xl/worksheets/sheet(\d+)\.xml$""").find(n)?.groupValues?.get(1)?.toIntOrNull()?.let { it to n } }
                     .sortedBy { it.first }.take(MAX_PARTS)
-                if (sheets.isEmpty()) throw Unreadable("This workbook has no sheets.")
+                if (sheets.isEmpty()) throw Unreadable("Ten skoroszyt nie zawiera żadnych arkuszy.")
                 val sb = StringBuilder()
                 for ((i, s) in sheets.withIndex()) {
                     if (sb.length >= maxChars) break
@@ -65,7 +65,7 @@ object OfficeText {
                 }
                 Doc(sb.toString().take(maxChars), sheets.size, title, "sheets")
             }
-            else -> throw Unreadable("Unsupported Office file.")
+            else -> throw Unreadable("Nieobsługiwany plik pakietu Office.")
         }
     }
 
@@ -221,7 +221,7 @@ object OfficeText {
             "http://xml.org/sax/features/external-general-entities" to false,
             "http://xml.org/sax/features/external-parameter-entities" to false,
         ).forEach { (k, v) -> try { f.setFeature(k, v) } catch (_: Exception) {} }
-        if (String(xml, 0, minOf(xml.size, 2048), Charsets.UTF_8).contains("<!DOCTYPE", ignoreCase = true)) throw Unreadable("This file contains a document type declaration, which Office files don't use.")
+        if (String(xml, 0, minOf(xml.size, 2048), Charsets.UTF_8).contains("<!DOCTYPE", ignoreCase = true)) throw Unreadable("Plik zawiera niedozwoloną deklarację DOCTYPE.")
         try {
             f.newSAXParser().parse(InputSource(ByteArrayInputStream(xml)), h)
         } catch (_: Stop) {
@@ -236,7 +236,7 @@ object OfficeText {
             val n = read(buf)
             if (n < 0) break
             total += n
-            if (total > max) throw Unreadable("A part of this file is too large to read.")
+            if (total > max) throw Unreadable("Część tego pliku jest zbyt duża, aby ją odczytać.")
             out.write(buf, 0, n)
         }
         return out.toByteArray()

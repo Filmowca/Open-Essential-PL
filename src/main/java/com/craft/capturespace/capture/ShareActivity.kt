@@ -38,9 +38,9 @@ class ShareActivity : Activity() {
                 }
                 withContext(Dispatchers.Main) {
                     val msg = when {
-                        saved == uris.size -> "Saved $saved to Open Essential"
-                        saved > 0 -> "Saved $saved of ${uris.size}. " + (why ?: "Some files couldn't be read.")
-                        else -> why ?: "The file type is not supported"
+                        saved == uris.size -> "Zapisano $saved plików w Open Essential"
+                        saved > 0 -> "Zapisano $saved z ${uris.size}. " + (why ?: "Niektórych plików nie udało się odczytać.")
+                        else -> why ?: "Ten typ pliku nie jest obsługiwany"
                     }
                     Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
                     // Finish only now: Android withdraws the read access to shared files when this
@@ -63,7 +63,7 @@ class ShareActivity : Activity() {
                     if (id == null || isFinishing) { finish(); return@withContext }
                     LinkConsent.show(this@ShareActivity) { fetch ->
                         Importer.linkChoice(ctx, id, fetch)
-                        Toast.makeText(ctx, "Saved to Open Essential", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, "Zapisano w Open Essential", Toast.LENGTH_SHORT).show()
                         finish()
                     }
                 }
@@ -80,7 +80,7 @@ class ShareActivity : Activity() {
                 else -> false
             }
             withContext(Dispatchers.Main) {
-                Toast.makeText(ctx, if (ok) "Saved to Open Essential" else why ?: "The file type is not supported", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, if (ok) "Zapisano w Open Essential" else why ?: "Ten typ pliku nie jest obsługiwany", Toast.LENGTH_LONG).show()
                 finish() // after the file is copied (see above)
             }
         }

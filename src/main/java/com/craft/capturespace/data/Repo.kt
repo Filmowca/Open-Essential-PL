@@ -316,6 +316,7 @@ class Repo(private val ctx: Context) {
             put("kind", item.kind); put("title", item.title); put("start", item.start)
             put("end_time", item.end); put("all_day", if (item.allDay) 1 else 0)
             put("location", item.location); put("done", if (item.done) 1 else 0)
+            put("suggested", if (item.suggested) 1 else 0)
         }, "id=?", arrayOf(item.id.toString()))
         bump()
     }

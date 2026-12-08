@@ -27,8 +27,16 @@ class Settings(ctx: Context) {
     var autoAnalyze: Boolean
         get() = bool("auto_analyze", true)
         set(v) = put("auto_analyze", v)
-    /** The app is English only: speech is recognised as English and notes are written in English. */
-    val language: String get() = "en"
+    /** Język transkrypcji mowy w whisper.cpp: "pl" (domyślnie), "en" lub "auto". */
+    var speechLanguage: String
+        get() = str("speech_language", "pl")
+        set(v) = put("speech_language", v)
+    /** Bieżący język transkrypcji (zachowane dla kompatybilności). */
+    val language: String get() = speechLanguage
+    /** Dynamiczne kolory systemu Android 12+ (Material You), domyślnie włączone. */
+    var dynamicColors: Boolean
+        get() = bool("dynamic_colors", true)
+        set(v) = put("dynamic_colors", v)
 
     /**
      * Link previews: "ask" (not decided yet: asked on the first shared link), "on" or "off".

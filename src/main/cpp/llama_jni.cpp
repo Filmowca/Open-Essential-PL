@@ -117,7 +117,7 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeLoad(JNIEnv * env, jclass, jstr
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0; // CPU only
     e->model = llama_model_load_from_file(model_path.c_str(), mp);
-    if (!e->model) { free_engine(e); set_error("The text model couldn't be loaded: " + model_path); return 0; }
+    if (!e->model) { free_engine(e); set_error("Nie udało się wczytać modelu tekstowego: " + model_path); return 0; }
     int64_t t1 = now_ms();
     char desc[256] = {0};
     llama_model_desc(e->model, desc, sizeof(desc));
@@ -131,7 +131,7 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeLoad(JNIEnv * env, jclass, jstr
         cp.print_timings = false;
         cp.warmup = false;
         e->mctx = mtmd_init_from_file(mmproj_path.c_str(), e->model, cp);
-        if (!e->mctx) { free_engine(e); set_error("The vision projector couldn't be loaded with this text model: " + mmproj_path); return 0; }
+        if (!e->mctx) { free_engine(e); set_error("Nie udało się wczytać projektora wizyjnego z tym modelem tekstowym: " + mmproj_path); return 0; }
         LOGI("vision projector loaded in %lld ms (vision=%d)", (long long)(now_ms() - t1), (int)mtmd_support_vision(e->mctx));
     }
 
@@ -147,7 +147,7 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeLoad(JNIEnv * env, jclass, jstr
     cp.abort_callback_data = e;
     cp.no_perf = false;
     e->ctx = llama_init_from_model(e->model, cp);
-    if (!e->ctx) { free_engine(e); set_error("Not enough memory to start the model with a context of " + std::to_string(n_ctx) + " tokens."); return 0; }
+    if (!e->ctx) { free_engine(e); set_error("Brak wystarczającej pamięci, aby uruchomić model z oknem kontekstu " + std::to_string(n_ctx) + " tokenów."); return 0; }
     e->n_ctx = (int)llama_n_ctx(e->ctx);
     e->n_batch = (int)cp.n_batch;
     LOGI("context ready: n_ctx=%d n_batch=%d n_ubatch=%u mrope=%d", e->n_ctx, e->n_batch, cp.n_ubatch,
@@ -175,7 +175,7 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeGenerate(JNIEnv * env, jclass, 
         jbyteArray jrgb, jint w, jint hgt, jint max_tokens,
         jfloat temp, jfloat top_p, jint top_k, jfloat presence_penalty, jbyteArray jgrammar) {
     auto * e = reinterpret_cast<Engine *>(h);
-    if (!e) { throw_rt(env, "The model isn't loaded."); return nullptr; }
+    if (!e) { throw_rt(env, "Model nie został wczytany."); return nullptr; }
     const std::string grammar_str = jgrammar ? jbytes_utf8(env, jgrammar) : std::string();
     e->cancel.store(false);
     const std::string prompt = jbytes_utf8(env, jprompt);
@@ -184,9 +184,9 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeGenerate(JNIEnv * env, jclass, 
 
     mtmd::bitmaps bitmaps;
     if (jrgb) {
-        if (!e->mctx) { throw_rt(env, "The vision projector isn't loaded."); return nullptr; }
+        if (!e->mctx) { throw_rt(env, "Projektor wizyjny nie został wczytany."); return nullptr; }
         jsize n = env->GetArrayLength(jrgb);
-        if (n != w * hgt * 3) { throw_rt(env, "Bad picture buffer."); return nullptr; }
+        if (n != w * hgt * 3) { throw_rt(env, "Nieprawidłowy bufor obrazu."); return nullptr; }
         std::vector<unsigned char> rgb(static_cast<size_t>(n));
         env->GetByteArrayRegion(jrgb, 0, n, reinterpret_cast<jbyte *>(rgb.data()));
         mtmd::bitmap bmp(static_cast<uint32_t>(w), static_cast<uint32_t>(hgt), rgb.data());
@@ -200,16 +200,16 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeGenerate(JNIEnv * env, jclass, 
         mtmd_input_text text{prompt.c_str(), prompt.size(), true, true};
         auto ptrs = bitmaps.c_ptr();
         int32_t r = mtmd_tokenize(e->mctx, chunks.ptr.get(), &text, ptrs.data(), ptrs.size());
-        if (r != 0) { throw_rt(env, "The picture couldn't be prepared (mtmd_tokenize returned " + std::to_string(r) + ")."); return nullptr; }
+        if (r != 0) { throw_rt(env, "Nie udało się przygotować obrazu (mtmd_tokenize zwróciło " + std::to_string(r) + ")."); return nullptr; }
         size_t n_tok = mtmd_helper_get_n_tokens(chunks.ptr.get());
         if ((int)n_tok + max_tokens > e->n_ctx) {
-            throw_rt(env, "This input is too long for the model's " + std::to_string(e->n_ctx) + "-token window (" + std::to_string(n_tok) + " tokens).");
+            throw_rt(env, "Materiał wejściowy jest za długi dla okna modelu " + std::to_string(e->n_ctx) + " tokenów (" + std::to_string(n_tok) + " tokenów).");
             return nullptr;
         }
         LOGI("prompt: %zu tokens in %zu chunks, image=%dx%d", n_tok, chunks.size(), jrgb ? w : 0, jrgb ? hgt : 0);
         int32_t er = mtmd_helper_eval_chunks(e->mctx, e->ctx, chunks.ptr.get(), 0, 0, e->n_batch, true, &n_past);
         if (er != 0) {
-            throw_rt(env, e->cancel.load() ? "Cancelled." : "The model couldn't read the input (eval returned " + std::to_string(er) + ").");
+            throw_rt(env, e->cancel.load() ? "Anulowano." : "Model nie mógł przetworzyć danych wejściowych (eval zwróciło " + std::to_string(er) + ").");
             return nullptr;
         }
     } else {
@@ -217,11 +217,11 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeGenerate(JNIEnv * env, jclass, 
         int n = -llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(), nullptr, 0, true, true);
         std::vector<llama_token> toks(static_cast<size_t>(n));
         llama_tokenize(vocab, prompt.c_str(), (int32_t)prompt.size(), toks.data(), n, true, true);
-        if (n + max_tokens > e->n_ctx) { throw_rt(env, "This input is too long for the model's window."); return nullptr; }
+        if (n + max_tokens > e->n_ctx) { throw_rt(env, "Materiał wejściowy jest za długi dla okna modelu."); return nullptr; }
         for (int i = 0; i < n; i += e->n_batch) {
             int m = std::min(e->n_batch, n - i);
             if (llama_decode(e->ctx, llama_batch_get_one(toks.data() + i, m)) != 0) {
-                throw_rt(env, e->cancel.load() ? "Cancelled." : "The model couldn't read the input.");
+                throw_rt(env, e->cancel.load() ? "Anulowano." : "Model nie mógł przetworzyć danych wejściowych.");
                 return nullptr;
             }
         }
@@ -245,7 +245,7 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeGenerate(JNIEnv * env, jclass, 
     llama_sampler * gram = nullptr;
     if (!grammar_str.empty()) {
         gram = llama_sampler_init_grammar(vocab, grammar_str.c_str(), "root");
-        if (!gram) { llama_sampler_free(smpl); throw_rt(env, "The output format rules couldn't be prepared."); return nullptr; }
+        if (!gram) { llama_sampler_free(smpl); throw_rt(env, "Nie udało się przygotować reguł formatu odpowiedzi."); return nullptr; }
     }
     const int n_vocab = llama_vocab_n_tokens(vocab);
     std::vector<llama_token_data> cand;
@@ -298,8 +298,8 @@ Java_com_craft_capturespace_ai_NativeLlama_nativeGenerate(JNIEnv * env, jclass, 
          grammar_str.empty() ? "" : (" grammar, resampled " + std::to_string(resampled)).c_str(),
          finished ? "" : " (hit the token limit)");
 
-    if (e->cancel.load()) { throw_rt(env, "Cancelled."); return nullptr; }
-    if (failed) { throw_rt(env, "The model stopped with an error while writing."); return nullptr; }
+    if (e->cancel.load()) { throw_rt(env, "Anulowano."); return nullptr; }
+    if (failed) { throw_rt(env, "Model zatrzymał się z błędem podczas generowania odpowiedzi."); return nullptr; }
 
     jbyteArray res = env->NewByteArray(static_cast<jsize>(out.size()));
     env->SetByteArrayRegion(res, 0, static_cast<jsize>(out.size()), reinterpret_cast<const jbyte *>(out.data()));

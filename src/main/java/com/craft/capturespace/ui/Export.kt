@@ -27,15 +27,15 @@ object Export {
     fun markdown(c: Card): String = buildString {
         append("# ").append(c.displayTitle).append("\n\n")
         append("_").append(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(c.created))).append("_\n\n")
-        if (c.summary.isNotBlank()) append("## Summary\n\n").append(c.summary).append("\n\n")
+        if (c.summary.isNotBlank()) append("## Podsumowanie\n\n").append(c.summary).append("\n\n")
         if (c.details.isNotEmpty()) {
-            append("## Details\n\n"); c.details.forEach { append("- **${it.label}:** ${it.value}\n") }; append('\n')
+            append("## Szczegóły\n\n"); c.details.forEach { append("- **${it.label}:** ${it.value}\n") }; append('\n')
         }
-        if (c.topics.isNotEmpty()) { append("## Main Topics\n\n"); c.topics.forEach { append("- $it\n") }; append('\n') }
-        if (c.actions.isNotEmpty()) { append("## Action Items\n\n"); c.actions.forEach { append("- [ ] $it\n") }; append('\n') }
-        if (c.keyMoments.isNotEmpty()) { append("## Key Moments\n\n"); c.keyMoments.forEach { append("- $it\n") }; append('\n') }
-        if (c.note.isNotBlank()) append("## Note\n\n").append(c.note).append("\n\n")
-        if (c.transcript.isNotBlank()) append("## Transcript\n\n").append(c.transcript).append("\n\n")
+        if (c.topics.isNotEmpty()) { append("## Główne tematy\n\n"); c.topics.forEach { append("- $it\n") }; append('\n') }
+        if (c.actions.isNotEmpty()) { append("## Zadania i przypomnienia\n\n"); c.actions.forEach { append("- [ ] $it\n") }; append('\n') }
+        if (c.keyMoments.isNotEmpty()) { append("## Kluczowe momenty\n\n"); c.keyMoments.forEach { append("- $it\n") }; append('\n') }
+        if (c.note.isNotBlank()) append("## Notatka\n\n").append(c.note).append("\n\n")
+        if (c.transcript.isNotBlank()) append("## Transkrypcja\n\n").append(c.transcript).append("\n\n")
         if (c.tags.isNotEmpty()) append(c.tags.joinToString(" ") { "#" + it.replace(' ', '_') }).append('\n')
     }
 
@@ -49,13 +49,13 @@ object Export {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } else i.type = "text/plain"
         try {
-            ctx.startActivity(Intent.createChooser(i, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ctx.startActivity(Intent.createChooser(i, "Udostępnij").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            toast(ctx, "Share failed. Please try again.")
+            toast(ctx, "Nie udało się udostępnić. Spróbuj ponownie.")
         }
     }
 
-    private fun safeName(c: Card) = c.displayTitle.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "capture" }.take(40)
+    private fun safeName(c: Card) = c.displayTitle.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "notatka" }.take(40)
 
     /** Writes into Downloads (Android 10+) or the app's own documents folder (older). */
     private fun save(ctx: Context, name: String, mime: String, collection: String, write: (OutputStream) -> Unit): Boolean = try {
@@ -88,19 +88,19 @@ object Export {
 
     fun saveMarkdown(ctx: Context, c: Card) {
         val ok = save(ctx, safeName(c) + ".md", "text/markdown", "files") { it.write(markdown(c).toByteArray()) }
-        toast(ctx, if (ok) "Markdown saved to Files" else "Failed to save Markdown file.")
+        toast(ctx, if (ok) "Zapisano plik Markdown w Pobranych" else "Nie udało się zapisać pliku Markdown.")
     }
 
     fun saveImage(ctx: Context, c: Card) {
         val f = c.file?.let { File(it) }
         val ok = f != null && f.exists() && save(ctx, safeName(c) + (if (c.mime == "image/png") ".png" else ".jpg"), c.mime ?: "image/jpeg", "image") { o -> f.inputStream().use { it.copyTo(o) } }
-        toast(ctx, if (ok) "Image saved to Photos" else "Failed to save image.")
+        toast(ctx, if (ok) "Zapisano obraz w Zdjęciach" else "Nie udało się zapisać obrazu.")
     }
 
     fun saveAudio(ctx: Context, c: Card) {
         val f = c.file?.let { File(it) }
         val ok = f != null && f.exists() && save(ctx, safeName(c) + "." + f.extension, c.mime ?: "audio/aac", "audio") { o -> f.inputStream().use { it.copyTo(o) } }
-        toast(ctx, if (ok) "Audio recording saved to Files" else "Failed to save audio recording.")
+        toast(ctx, if (ok) "Zapisano nagranie dźwiękowe w Plikach" else "Nie udało się zapisać nagrania dźwiękowego.")
     }
 
     /** Share in one format from the share sheet: "image" (the capture itself), "pdf" or "markdown". */
@@ -115,9 +115,9 @@ object Export {
                 .putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(ctx, AUTH, f))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (format != "pdf") i.putExtra(Intent.EXTRA_TEXT, markdown(c))
-            ctx.startActivity(Intent.createChooser(i, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ctx.startActivity(Intent.createChooser(i, "Udostępnij").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            toast(ctx, "Share failed. Please try again.")
+            toast(ctx, "Nie udało się udostępnić. Spróbuj ponownie.")
         }
     }
 
@@ -179,9 +179,9 @@ object Export {
                 line = last
             }
             val ok = save(ctx, safeName(c) + ".pdf", "application/pdf", "files") { doc.writeTo(it) }
-            toast(ctx, if (ok) "PDF saved to Files" else "Failed to save PDF.")
+            toast(ctx, if (ok) "Zapisano plik PDF w Pobranych" else "Nie udało się zapisać pliku PDF.")
         } catch (e: Exception) {
-            toast(ctx, "Failed to save PDF.")
+            toast(ctx, "Nie udało się zapisać pliku PDF.")
         } finally {
             doc.close()
         }

@@ -14,9 +14,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.craft.capturespace.App
@@ -44,6 +44,7 @@ class Nav(start: Screen) {
 class MainActivity : ComponentActivity() {
     private lateinit var nav: Nav
     private var themeMode by mutableIntStateOf(0)
+    private var dynamicColors by mutableStateOf(true)
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -52,17 +53,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val s = App.instance.settings
         themeMode = s.theme
+        dynamicColors = s.dynamicColors
         nav = Nav(if (s.onboarded) Screen.Home else Screen.Onboarding)
         handle(intent)
         setContent {
-            SpaceTheme(themeMode) {
-                val t = LocalTones.current
+            SpaceTheme(mode = themeMode, dynamicColor = dynamicColors) {
                 BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
-                Box(Modifier.fillMaxSize().background(t.bg)) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AnimatedContent(
                         targetState = nav.top,
                         transitionSpec = {
-                            // Original: nav_default_*_anim = alpha 0↔1 over config_navAnimTime (150 ms).
                             fadeIn(tween(Motion.NAV_MS)) togetherWith fadeOut(tween(Motion.NAV_MS))
                         },
                         label = "nav"
@@ -72,14 +72,22 @@ class MainActivity : ComponentActivity() {
                             is Screen.Detail -> Centered { DetailScreen(nav, screen.id) }
                             is Screen.Collection -> CollectionScreen(nav, screen.id)
                             Screen.Search -> Centered(960) { SearchScreen(nav) }
-                            Screen.Settings -> Centered { SettingsScreen(nav, onTheme = { themeMode = it }) }
+                            Screen.Settings -> Centered {
+                                SettingsScreen(
+                                    nav = nav,
+                                    onTheme = { themeMode = it },
+                                    onDynamicColors = { dynamicColors = it },
+                                )
+                            }
                             Screen.Trash -> Centered { TrashScreen(nav) }
                             Screen.Models -> Centered { ModelsScreen(nav) }
-                            Screen.Onboarding -> Centered { OnboardingScreen {
-                                s.onboarded = true
-                                if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                nav.reset(Screen.Home)
-                            } }
+                            Screen.Onboarding -> Centered {
+                                OnboardingScreen {
+                                    s.onboarded = true
+                                    if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    nav.reset(Screen.Home)
+                                }
+                            }
                         }
                     }
                 }

@@ -60,7 +60,7 @@ Java_com_craft_capturespace_ai_NativeWhisper_nativeLoad(JNIEnv * env, jclass, js
     cp.use_gpu = false;
     auto * e = new Engine();
     e->ctx = whisper_init_from_file_with_params(path.c_str(), cp);
-    if (!e->ctx) { delete e; set_error("The speech model couldn't be loaded: " + path); return 0; }
+    if (!e->ctx) { delete e; set_error("Nie udało się wczytać modelu mowy: " + path); return 0; }
     LOGI("speech model loaded in %lld ms (multilingual=%d)", (long long)(now_ms() - t0), whisper_is_multilingual(e->ctx));
     return reinterpret_cast<jlong>(e);
 }
@@ -83,19 +83,21 @@ Java_com_craft_capturespace_ai_NativeWhisper_nativeFree(JNIEnv *, jclass, jlong 
 JNIEXPORT jbyteArray JNICALL
 Java_com_craft_capturespace_ai_NativeWhisper_nativeTranscribe(JNIEnv * env, jclass, jlong h, jfloatArray jpcm, jstring jlang, jint n_threads) {
     auto * e = reinterpret_cast<Engine *>(h);
-    if (!e) { throw_rt(env, "The speech model isn't loaded."); return nullptr; }
+    if (!e) { throw_rt(env, "Model mowy nie został wczytany."); return nullptr; }
     e->cancel.store(false);
     jsize n = env->GetArrayLength(jpcm);
     std::vector<float> pcm(static_cast<size_t>(n));
     env->GetFloatArrayRegion(jpcm, 0, n, pcm.data());
-    const char * lc = env->GetStringUTFChars(jlang, nullptr);
-    std::string lang(lc);
-    env->ReleaseStringUTFChars(jlang, lc);
+    const char * lc = jlang ? env->GetStringUTFChars(jlang, nullptr) : nullptr;
+    std::string lang = lc ? std::string(lc) : std::string("pl");
+    if (lc) env->ReleaseStringUTFChars(jlang, lc);
+    if (lang.empty()) lang = "pl";
 
     whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     wp.n_threads = n_threads;
     wp.translate = false;
     wp.language = lang.c_str();
+    wp.detect_language = false;
     wp.print_progress = false;
     wp.print_realtime = false;
     wp.print_special = false;
@@ -107,8 +109,8 @@ Java_com_craft_capturespace_ai_NativeWhisper_nativeTranscribe(JNIEnv * env, jcla
     int64_t t0 = now_ms();
     int r = whisper_full(e->ctx, wp, pcm.data(), n);
     int64_t t1 = now_ms();
-    if (e->cancel.load()) { throw_rt(env, "Cancelled."); return nullptr; }
-    if (r != 0) { throw_rt(env, "Speech recognition failed (whisper_full returned " + std::to_string(r) + ")."); return nullptr; }
+    if (e->cancel.load()) { throw_rt(env, "Anulowano."); return nullptr; }
+    if (r != 0) { throw_rt(env, "Rozpoznawanie mowy nie powiodło się (kod whisper_full: " + std::to_string(r) + ")."); return nullptr; }
 
     std::string out = whisper_lang_str(whisper_full_lang_id(e->ctx));
     out += "\n";

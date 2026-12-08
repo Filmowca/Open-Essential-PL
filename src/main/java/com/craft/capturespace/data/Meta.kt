@@ -33,8 +33,29 @@ object Meta {
         val host: String get() = runCatching { java.net.URI(finalUrl ?: url).host?.removePrefix("www.") }.getOrNull() ?: url
     }
 
-    /** "1 page", "12 pages", "1 slide"... */
-    fun count(n: Int, unit: String): String = "$n " + if (n == 1) unit.removeSuffix("s") else unit
+    /** Polska odmiana jednostek ("1 strona", "3 strony", "5 stron", "slajdy", "arkusze"). */
+    fun count(n: Int, unit: String): String {
+        val mod10 = n % 10
+        val mod100 = n % 100
+        val word = when (unit) {
+            "slides" -> when {
+                n == 1 -> "slajd"
+                mod10 in 2..4 && mod100 !in 12..14 -> "slajdy"
+                else -> "slajdów"
+            }
+            "sheets" -> when {
+                n == 1 -> "arkusz"
+                mod10 in 2..4 && mod100 !in 12..14 -> "arkusze"
+                else -> "arkuszy"
+            }
+            else -> when {
+                n == 1 -> "strona"
+                mod10 in 2..4 && mod100 !in 12..14 -> "strony"
+                else -> "stron"
+            }
+        }
+        return "$n $word"
+    }
 
     fun doc(json: String?): Doc? = parse(json)?.optJSONObject("doc")?.let { o ->
         Doc(o.str("name"), o.optString("kind"), o.optString("label"), o.optInt("pages").takeIf { it > 0 }, o.optString("unit", "pages"), o.str("title"), o.str("cover"))

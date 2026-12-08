@@ -47,7 +47,7 @@ object LinkPreview {
             val l = Meta.link(c.meta) ?: return@launch
             app.repo.setMeta(id, Meta.of(l.copy(state = "fetching")))
             val r = try { fetch(ctx, l.url) } catch (e: Exception) {
-                l.copy(state = "error", message = "Preview not available: the page couldn't be read.")
+                l.copy(state = "error", message = "Podgląd niedostępny: nie udało się odczytać strony.")
             }
             app.repo.setMeta(id, Meta.of(r.copy(fetchedAt = System.currentTimeMillis())))
             Log.i(TAG, "preview state=${r.state} image=${r.image != null}") // no URL or content in the log
@@ -57,30 +57,25 @@ object LinkPreview {
 
     fun fetch(ctx: Context, url: String): Meta.Link {
         val base = Meta.Link(url)
-        if (!online(ctx)) return base.copy(state = "offline", message = "Preview not available: you're offline. Tap Fetch preview to try again.")
+        if (!online(ctx)) return base.copy(state = "offline", message = "Podgląd niedostępny: brak połączenia z internetem. Dotknij Pobierz podgląd, aby spróbować ponownie.")
         return try {
             when {
                 isYouTube(url) -> youtube(ctx, base)
                 aiChat(url) != null -> aiChatPage(page(ctx, base), aiChat(url)!!)
-                // Instagram's own embed page for public posts and reels; a private or removed post has none.
                 instagramCode(url) != null -> instagram(base) ?: page(ctx, base)
-                // Facebook sends its post pages to a login page; its public "embedded post" page
-                // shows a post only when the post itself is public.
                 isFacebook(url) -> page(ctx, base).let { p -> if (p.ok) p else facebook(base) ?: p }
-                // Sites with a public oEmbed endpoint (no key, no login): fall back to the page's tags.
                 else -> provider(url)?.let { oembed(base, it) }?.takeIf { it.ok }?.let { o ->
-                    // No picture from the endpoint (X): the page's own preview picture, if it has one.
                     if (o.image != null) o else o.copy(image = runCatching { page(ctx, base) }.getOrNull()?.takeIf { it.ok }?.image)
                 } ?: page(ctx, base)
             }
         } catch (e: SocketTimeoutException) {
-            base.copy(state = "timeout", message = "Preview not available: the site took too long to answer.")
+            base.copy(state = "timeout", message = "Podgląd niedostępny: przekroczono czas oczekiwania na odpowiedź witryny.")
         } catch (e: UnknownHostException) {
-            base.copy(state = "offline", message = "Preview not available: the site couldn't be reached.")
+            base.copy(state = "offline", message = "Podgląd niedostępny: nie można połączyć się z witryną.")
         } catch (e: javax.net.ssl.SSLException) {
-            base.copy(state = "blocked", message = "Preview not available: the site's secure connection couldn't be checked.")
+            base.copy(state = "blocked", message = "Podgląd niedostępny: nie udało się zweryfikować bezpiecznego połączenia z witryną.")
         } catch (e: IOException) {
-            base.copy(state = "error", message = "Preview not available: the page couldn't be read.")
+            base.copy(state = "error", message = "Podgląd niedostępny: nie udało się odczytać strony.")
         }
     }
 
@@ -96,9 +91,9 @@ object LinkPreview {
         try {
             when (c.responseCode) {
                 200 -> {}
-                401, 403 -> return base.copy(state = "login", message = "Preview not available: needs login or is private.")
-                404 -> return base.copy(state = "notfound", message = "Preview not available: the video is private, removed or unavailable.")
-                else -> return base.copy(state = "error", message = "Preview not available: YouTube didn't return details (${c.responseCode}).")
+                401, 403 -> return base.copy(state = "login", message = "Podgląd niedostępny: treść prywatna lub wymaga logowania.")
+                404 -> return base.copy(state = "notfound", message = "Podgląd niedostępny: film jest prywatny, usunięty lub niedostępny.")
+                else -> return base.copy(state = "error", message = "Podgląd niedostępny: YouTube nie zwrócił szczegółów (${c.responseCode}).")
             }
             val o = JSONObject(String(c.inputStream.readCapped(64 * 1024), Charsets.UTF_8))
             val thumb = o.optString("thumbnail_url").takeIf { it.startsWith("https://") }?.let { saveImage(it) }
@@ -141,8 +136,8 @@ object LinkPreview {
         try {
             when (c.responseCode) {
                 200 -> {}
-                401, 403 -> return base.copy(state = "login", site = p.site, message = "Preview not available: needs login or is private.")
-                404 -> return base.copy(state = "notfound", site = p.site, message = "Preview not available: the post is private, removed or unavailable.")
+                401, 403 -> return base.copy(state = "login", site = p.site, message = "Podgląd niedostępny: treść prywatna lub wymaga logowania.")
+                404 -> return base.copy(state = "notfound", site = p.site, message = "Podgląd niedostępny: wpis jest prywatny, usunięty lub niedostępny.")
                 else -> return null
             }
             val o = JSONObject(String(c.inputStream.readCapped(256 * 1024), Charsets.UTF_8))
@@ -213,7 +208,7 @@ object LinkPreview {
     /** Keeps what the shared page says about this chat (its title) and drops the site's generic text. */
     internal fun aiChatPage(p: Meta.Link, name: String): Meta.Link {
         if (!p.ok) return p.copy(site = name, kind = "AI chat",
-            message = "Preview not available: $name didn't show this shared chat to other apps. Copy the chat's text and share that instead.")
+            message = "Podgląd niedostępny: $name nie udostępnił treści tej rozmowy innym aplikacjom. Skopiuj tekst rozmowy i wklej go jako notatkę.")
         val title = p.title?.trim()?.removePrefix("‎")?.replace(Regex("""(?i)^(chatgpt|claude|grok|gemini)\s*[-–|:]\s*"""), "")?.trim()
             ?.takeIf { it.isNotEmpty() && !aiBoilerplate.containsMatchIn(it) }
         val desc = p.description?.trim()?.takeIf { it.isNotEmpty() && !aiBoilerplate.containsMatchIn(it) }
@@ -258,48 +253,47 @@ object LinkPreview {
     private fun page(ctx: Context, base: Meta.Link): Meta.Link {
         var url = base.url
         repeat(MAX_REDIRECTS + 1) {
-            if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return base.copy(state = "blocked", message = "Preview not available: the link points outside the web.")
-            // Plain http pages are read over https only (the app allows no unencrypted traffic).
+            if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return base.copy(state = "blocked", message = "Podgląd niedostępny: link prowadzi poza sieć WWW.")
             val target = if (url.startsWith("http://", true)) "https://" + url.substring(7) else url
             val c = open(target, "text/html,application/xhtml+xml")
             try {
                 val code = c.responseCode
                 if (code in 300..399) {
-                    val loc = c.getHeaderField("Location") ?: return base.copy(state = "error", message = "Preview not available: the page redirected nowhere.")
-                    url = PageMeta.resolve(target, loc) ?: return base.copy(state = "blocked", message = "Preview not available: the page redirected outside the web.")
+                    val loc = c.getHeaderField("Location") ?: return base.copy(state = "error", message = "Podgląd niedostępny: błędne przekierowanie strony.")
+                    url = PageMeta.resolve(target, loc) ?: return base.copy(state = "blocked", message = "Podgląd niedostępny: przekierowanie poza sieć WWW.")
                     if (PageMeta.looksLikeLoginWall(PageMeta.Page(null, null, null, null, null, null), url) &&
                         Regex("""(?i)/(login|signin|accounts/login|authwall|checkpoint)""").containsMatchIn(url)) {
-                        return base.copy(state = "login", finalUrl = url, message = "Preview not available: needs login or is private.")
+                        return base.copy(state = "login", finalUrl = url, message = "Podgląd niedostępny: treść prywatna lub wymaga logowania.")
                     }
                     return@repeat
                 }
                 when (code) {
                     200, 203 -> {}
-                    401 -> return base.copy(state = "login", message = "Preview not available: needs login or is private.")
-                    403 -> return base.copy(state = "blocked", message = "Preview not available: the site didn't allow it (it may need a login or block previews).")
-                    404, 410 -> return base.copy(state = "notfound", message = "Preview not available: the page wasn't found (it may be deleted or private).")
-                    429 -> return base.copy(state = "blocked", message = "Preview not available: the site is limiting requests. Try again later.")
-                    else -> return base.copy(state = "error", message = "Preview not available: the site answered with an error ($code).")
+                    401 -> return base.copy(state = "login", message = "Podgląd niedostępny: treść prywatna lub wymaga logowania.")
+                    403 -> return base.copy(state = "blocked", message = "Podgląd niedostępny: witryna zablokowała dostęp (może wymagać logowania).")
+                    404, 410 -> return base.copy(state = "notfound", message = "Podgląd niedostępny: nie znaleziono strony (może być usunięta lub prywatna).")
+                    429 -> return base.copy(state = "blocked", message = "Podgląd niedostępny: witryna ogranicza liczbę zapytań. Spróbuj ponownie później.")
+                    else -> return base.copy(state = "error", message = "Podgląd niedostępny: witryna zwróciła błąd ($code).")
                 }
                 val type = c.contentType.orEmpty().lowercase()
                 if (type.startsWith("image/")) {
                     val img = saveImage(target)
                     return base.copy(state = if (img != null) "ok" else "error", finalUrl = target, kind = "image", image = img,
-                        message = if (img == null) "Preview not available: the picture couldn't be read." else null)
+                        message = if (img == null) "Podgląd niedostępny: nie udało się odczytać obrazu." else null)
                 }
                 if (!type.contains("html") && type.isNotEmpty()) {
-                    return base.copy(state = "error", finalUrl = target, message = "Preview not available: the link is a file (${type.substringBefore(';')}), not a web page.")
+                    return base.copy(state = "error", finalUrl = target, message = "Podgląd niedostępny: link prowadzi do pliku (${type.substringBefore(';')}), a nie strony WWW.")
                 }
                 val bytes = c.inputStream.readCapped(MAX_HTML, truncate = true)
                 val html = String(bytes, charset(type, bytes))
                 val p = PageMeta.parse(html, target)
-                if (PageMeta.looksLikeLoginWall(p, target)) return base.copy(state = "login", finalUrl = target, site = p.site, message = "Preview not available: needs login or is private.")
-                if (p.title.isNullOrBlank() && p.description.isNullOrBlank()) return base.copy(state = "error", finalUrl = target, message = "Preview not available: the page doesn't publish a title or description.")
+                if (PageMeta.looksLikeLoginWall(p, target)) return base.copy(state = "login", finalUrl = target, site = p.site, message = "Podgląd niedostępny: treść prywatna lub wymaga logowania.")
+                if (p.title.isNullOrBlank() && p.description.isNullOrBlank()) return base.copy(state = "error", finalUrl = target, message = "Podgląd niedostępny: strona nie udostępnia publicznego tytułu ani opisu.")
                 val img = p.image?.let { saveImage(it) }
                 return base.copy(state = "ok", finalUrl = target, site = p.site, title = p.title, description = p.description, author = p.author, kind = p.type, image = img)
             } finally { c.disconnect() }
         }
-        return base.copy(state = "error", message = "Preview not available: too many redirects.")
+        return base.copy(state = "error", message = "Podgląd niedostępny: zbyt wiele przekierowań.")
     }
 
     // ---------- helpers ----------
@@ -313,7 +307,7 @@ object LinkPreview {
         // An honest, generic client name; no cookies or account are ever sent.
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) OpenEssential link preview")
         c.setRequestProperty("Accept", accept)
-        c.setRequestProperty("Accept-Language", "en")
+        c.setRequestProperty("Accept-Language", "pl,en;q=0.8")
         c.setRequestProperty("Cookie", "")
         return c
     }

@@ -2,10 +2,12 @@
 
 package com.craft.capturespace.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.util.LruCache
 import androidx.compose.animation.core.RepeatMode
@@ -13,16 +15,19 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,16 +42,19 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.craft.capturespace.App
 import com.craft.capturespace.data.Card
+import com.craft.capturespace.data.Meta
+import com.craft.capturespace.data.PlanItem
 import com.craft.capturespace.data.Repo
 import com.craft.capturespace.data.Status
 import com.craft.capturespace.data.TYPE_IMAGE
@@ -54,8 +62,15 @@ import com.craft.capturespace.data.TYPE_VOICE
 import com.craft.capturespace.shortcuts.Haptics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-/** Reloads [load] whenever the saved data changes. */
+/** Odświeża dane po każdej zmianie w lokalnej bazie SQLite. */
 @Composable
 fun <T> repoState(vararg keys: Any?, load: (Repo) -> T): State<T?> {
     val repo = App.instance.repo
@@ -65,18 +80,18 @@ fun <T> repoState(vararg keys: Any?, load: (Repo) -> T): State<T?> {
     }
 }
 
-// ---------- icons (drawn, so they match the thin line style) ----------
+// ---------- ikony wektorowe ----------
 
 enum class Ico { Mic, Camera, Image, Note, Screen, Stop, Pause, Play, Flag, Back, Search, Gear, More, Plus, Check, Trash, Share, Close, Calendar, Folder, Sparkle, Restore, Edit }
 
 @Composable
-fun Icon(kind: Ico, tint: Color = LocalTones.current.text, size: Dp = 22.dp, modifier: Modifier = Modifier) {
+fun Icon(kind: Ico, tint: Color = MaterialTheme.colorScheme.onSurface, size: Dp = 22.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) { drawIco(kind, tint) }
 }
 
 private fun DrawScope.drawIco(k: Ico, c: Color) {
     val w = size.width
-    val sw = w * 0.085f
+    val sw = w * 0.088f
     val st = Stroke(width = sw, cap = StrokeCap.Round)
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
         drawLine(c, Offset(x1 * w, y1 * w), Offset(x2 * w, y2 * w), sw, StrokeCap.Round)
@@ -87,17 +102,17 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
             line(0.5f, 0.72f, 0.5f, 0.88f)
         }
         Ico.Camera -> {
-            drawRoundRect(c, Offset(0.12f * w, 0.28f * w), Size(0.76f * w, 0.54f * w), CornerRadius(0.08f * w), style = st)
+            drawRoundRect(c, Offset(0.12f * w, 0.28f * w), Size(0.76f * w, 0.54f * w), CornerRadius(0.10f * w), style = st)
             drawCircle(c, 0.14f * w, Offset(0.5f * w, 0.55f * w), style = st)
             line(0.36f, 0.28f, 0.42f, 0.18f); line(0.42f, 0.18f, 0.58f, 0.18f); line(0.58f, 0.18f, 0.64f, 0.28f)
         }
         Ico.Image -> {
-            drawRoundRect(c, Offset(0.14f * w, 0.18f * w), Size(0.72f * w, 0.64f * w), CornerRadius(0.08f * w), style = st)
+            drawRoundRect(c, Offset(0.14f * w, 0.18f * w), Size(0.72f * w, 0.64f * w), CornerRadius(0.10f * w), style = st)
             drawCircle(c, 0.06f * w, Offset(0.36f * w, 0.38f * w))
             line(0.2f, 0.74f, 0.42f, 0.52f); line(0.42f, 0.52f, 0.56f, 0.64f); line(0.56f, 0.64f, 0.66f, 0.54f); line(0.66f, 0.54f, 0.8f, 0.68f)
         }
         Ico.Note -> {
-            drawRoundRect(c, Offset(0.2f * w, 0.12f * w), Size(0.6f * w, 0.76f * w), CornerRadius(0.08f * w), style = st)
+            drawRoundRect(c, Offset(0.2f * w, 0.12f * w), Size(0.6f * w, 0.76f * w), CornerRadius(0.10f * w), style = st)
             line(0.33f, 0.36f, 0.67f, 0.36f); line(0.33f, 0.5f, 0.67f, 0.5f); line(0.33f, 0.64f, 0.55f, 0.64f)
         }
         Ico.Screen -> {
@@ -107,10 +122,10 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
             line(0.32f, 0.85f, 0.15f, 0.85f); line(0.15f, 0.85f, 0.15f, 0.68f)
             drawCircle(c, 0.08f * w, Offset(0.5f * w, 0.5f * w))
         }
-        Ico.Stop -> drawRoundRect(c, Offset(0.28f * w, 0.28f * w), Size(0.44f * w, 0.44f * w), CornerRadius(0.06f * w))
+        Ico.Stop -> drawRoundRect(c, Offset(0.28f * w, 0.28f * w), Size(0.44f * w, 0.44f * w), CornerRadius(0.08f * w))
         Ico.Pause -> {
-            drawRoundRect(c, Offset(0.28f * w, 0.22f * w), Size(0.14f * w, 0.56f * w), CornerRadius(0.04f * w))
-            drawRoundRect(c, Offset(0.58f * w, 0.22f * w), Size(0.14f * w, 0.56f * w), CornerRadius(0.04f * w))
+            drawRoundRect(c, Offset(0.28f * w, 0.22f * w), Size(0.14f * w, 0.56f * w), CornerRadius(0.05f * w))
+            drawRoundRect(c, Offset(0.58f * w, 0.22f * w), Size(0.14f * w, 0.56f * w), CornerRadius(0.05f * w))
         }
         Ico.Play -> {
             val p = androidx.compose.ui.graphics.Path().apply {
@@ -139,7 +154,7 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
         Ico.Check -> { line(0.2f, 0.52f, 0.42f, 0.72f); line(0.42f, 0.72f, 0.8f, 0.3f) }
         Ico.Trash -> {
             line(0.18f, 0.26f, 0.82f, 0.26f); line(0.4f, 0.14f, 0.6f, 0.14f)
-            drawRoundRect(c, Offset(0.26f * w, 0.26f * w), Size(0.48f * w, 0.6f * w), CornerRadius(0.06f * w), style = st)
+            drawRoundRect(c, Offset(0.26f * w, 0.26f * w), Size(0.48f * w, 0.6f * w), CornerRadius(0.08f * w), style = st)
             line(0.43f, 0.4f, 0.43f, 0.72f); line(0.57f, 0.4f, 0.57f, 0.72f)
         }
         Ico.Share -> {
@@ -150,12 +165,12 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
         }
         Ico.Close -> { line(0.25f, 0.25f, 0.75f, 0.75f); line(0.75f, 0.25f, 0.25f, 0.75f) }
         Ico.Calendar -> {
-            drawRoundRect(c, Offset(0.14f * w, 0.2f * w), Size(0.72f * w, 0.66f * w), CornerRadius(0.08f * w), style = st)
+            drawRoundRect(c, Offset(0.14f * w, 0.2f * w), Size(0.72f * w, 0.66f * w), CornerRadius(0.10f * w), style = st)
             line(0.14f, 0.38f, 0.86f, 0.38f); line(0.34f, 0.12f, 0.34f, 0.26f); line(0.66f, 0.12f, 0.66f, 0.26f)
         }
         Ico.Folder -> {
             line(0.12f, 0.24f, 0.4f, 0.24f); line(0.4f, 0.24f, 0.48f, 0.34f)
-            drawRoundRect(c, Offset(0.12f * w, 0.34f * w), Size(0.76f * w, 0.5f * w), CornerRadius(0.06f * w), style = st)
+            drawRoundRect(c, Offset(0.12f * w, 0.34f * w), Size(0.76f * w, 0.5f * w), CornerRadius(0.08f * w), style = st)
             line(0.12f, 0.24f, 0.12f, 0.4f)
         }
         Ico.Sparkle -> {
@@ -175,15 +190,21 @@ private fun DrawScope.drawIco(k: Ico, c: Color) {
 }
 
 @Composable
-fun IconButton(kind: Ico, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = LocalTones.current.text, description: String? = null) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+fun IconButton(
+    kind: Ico,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    description: String? = null,
+) {
+    val ctx = LocalContext.current
     Box(
-        modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = description) { Haptics.tap(ctx); onClick() },
+        modifier.size(42.dp).clip(CircleShape).clickable(onClickLabel = description) { Haptics.tap(ctx); onClick() },
         contentAlignment = Alignment.Center
     ) { Icon(kind, tint) }
 }
 
-// ---------- images ----------
+// ---------- obrazy ----------
 
 object Thumbs {
     private val cache = LruCache<String, Bitmap>(40)
@@ -216,13 +237,13 @@ object Thumbs {
 
 @Composable
 fun CaptureImage(path: String, max: Int, modifier: Modifier = Modifier, crop: Boolean = true, keepRatio: Boolean = false) {
-    val t = LocalTones.current
+    val cs = MaterialTheme.colorScheme
     val bmp by produceState(Thumbs.cached(path, max), path, max) {
         value = withContext(Dispatchers.IO) { Thumbs.load(path, max) }
     }
     val b = bmp
     if (b == null) {
-        Box(modifier.background(t.card2).then(if (keepRatio) Modifier.aspectRatio(0.75f) else Modifier))
+        Box(modifier.background(cs.surfaceContainerHigh).then(if (keepRatio) Modifier.aspectRatio(0.75f) else Modifier))
     } else {
         Image(
             bitmap = b.asImageBitmap(), contentDescription = null,
@@ -232,18 +253,16 @@ fun CaptureImage(path: String, max: Int, modifier: Modifier = Modifier, crop: Bo
     }
 }
 
-// ---------- adaptive layout ----------
+// ---------- układ adaptacyjny ----------
 
-/** Card grids: 2 columns on phones, more on tablets, foldables and in landscape. */
 val CARD_MIN_WIDTH = 160.dp
 
 @Composable
 fun gridColumns(): Int {
-    val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val w = LocalConfiguration.current.screenWidthDp
     return ((w - 24) / CARD_MIN_WIDTH.value.toInt()).coerceIn(2, 6)
 }
 
-/** Pages of text (details, settings, search) stay a readable width on large screens. */
 const val READABLE_MAX_DP = 720
 
 @Composable
@@ -253,59 +272,122 @@ fun Centered(maxDp: Int = READABLE_MAX_DP, content: @Composable () -> Unit) {
     }
 }
 
-// ---------- small pieces ----------
+// ---------- komponenty Material Design 3 ----------
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), fontSize = 12.sp, letterSpacing = Dimens.LABEL_TRACKING.em, color = LocalTones.current.text3, modifier = modifier)
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier,
+    )
 }
 
 @Composable
 fun Chip(text: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
-    val t = LocalTones.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    Box(
-        Modifier.clip(RoundedCornerShape(50))
-            .background(if (selected) t.text else t.chip)
-            .then(if (onClick != null) Modifier.clickable { Haptics.tap(ctx); onClick() } else Modifier)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val bg = if (selected) cs.secondaryContainer else cs.surfaceContainerHigh
+    val fg = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = if (selected) BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)) else null,
+        modifier = if (onClick != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable { Haptics.tap(ctx); onClick() } else Modifier,
     ) {
-        Text(text, fontSize = 13.sp, color = if (selected) t.bg else t.text)
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected && onClick != null) {
+                Icon(Ico.Check, fg, 15.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, color = fg)
+        }
     }
 }
 
-/** Pill button; filled = the main action. */
+/** Przycisk akcji w stylu Material Design 3 (wypełniony, obrysowany lub ostrzegawczy). */
 @Composable
-fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = true, danger: Boolean = false, enabled: Boolean = true) {
-    val t = LocalTones.current
-    val bg = when {
-        danger -> Palette.Red
-        filled -> t.text
-        else -> Color.Transparent
+fun Pill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = true,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val shape = RoundedCornerShape(50)
+    when {
+        danger && filled -> Button(
+            onClick = { Haptics.tap(ctx); onClick() },
+            enabled = enabled,
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            modifier = modifier,
+        ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+
+        danger -> OutlinedButton(
+            onClick = { Haptics.tap(ctx); onClick() },
+            enabled = enabled,
+            shape = shape,
+            border = BorderStroke(1.dp, cs.error.copy(alpha = 0.6f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            modifier = modifier,
+        ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+
+        filled -> Button(
+            onClick = { Haptics.tap(ctx); onClick() },
+            enabled = enabled,
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            modifier = modifier,
+        ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+
+        else -> FilledTonalButton(
+            onClick = { Haptics.tap(ctx); onClick() },
+            enabled = enabled,
+            shape = shape,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = cs.secondaryContainer.copy(alpha = 0.65f),
+                contentColor = cs.onSecondaryContainer,
+            ),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            modifier = modifier,
+        ) { Text(text, style = MaterialTheme.typography.labelLarge) }
     }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val fg = when {
-        danger -> Color.White
-        filled -> t.bg
-        else -> t.text
-    }
-    Box(
-        modifier.alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(50)).background(bg)
-            .then(if (!filled && !danger) Modifier.border(1.dp, t.divider, RoundedCornerShape(50)) else Modifier)
-            .clickable(enabled = enabled) { Haptics.tap(ctx); onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(text, color = fg, fontWeight = FontWeight.Medium, fontSize = 14.sp) }
 }
 
 @Composable
-fun Pulse(color: Color = Palette.Red, size: Dp = 8.dp) {
+fun Pulse(color: Color = MaterialTheme.colorScheme.primary, size: Dp = 8.dp) {
     val tr = rememberInfiniteTransition(label = "pulse")
     val a by tr.animateFloat(0.25f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a")
     Box(Modifier.size(size).alpha(a).clip(CircleShape).background(color))
 }
 
-fun timeLabel(ms: Long): String = DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+fun timeLabel(ms: Long): String =
+    DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+
+/** Czytelna polska data i godzina dla chronologicznej listy notatek (np. „Dzisiaj, 14:35”, „7 gru 2026, 18:20”). */
+fun fullDateTimeLabel(ctx: Context, ms: Long): String {
+    val todayStart = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val time = DateFormat.getTimeFormat(ctx).format(Date(ms))
+    return when {
+        ms >= todayStart -> "Dzisiaj, $time"
+        ms >= todayStart - 86_400_000L -> "Wczoraj, $time"
+        else -> Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale("pl", "PL")))
+    }
+}
 
 fun durationLabel(ms: Long): String {
     val s = ms / 1000
@@ -314,110 +396,245 @@ fun durationLabel(ms: Long): String {
 
 @Composable
 fun StatusLine(card: Card) {
-    val t = LocalTones.current
+    val cs = MaterialTheme.colorScheme
     when (card.status) {
         Status.PENDING, Status.PROCESSING -> Row(verticalAlignment = Alignment.CenterVertically) {
             Pulse(); Spacer(Modifier.width(6.dp))
-            Text(if (card.type == TYPE_VOICE) "Summarising..." else "Analysing....", fontSize = 12.sp, color = t.text3)
+            Text(
+                if (card.type == TYPE_VOICE) "Tworzenie podsumowania…" else "Analizowanie…",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.primary,
+            )
         }
         Status.UPDATING -> Row(verticalAlignment = Alignment.CenterVertically) {
             Pulse(); Spacer(Modifier.width(6.dp))
-            Text("Updating…", fontSize = 12.sp, color = t.text3)
+            Text("Aktualizowanie…", style = MaterialTheme.typography.bodySmall, color = cs.primary)
         }
-        Status.FAILED -> Text("Unable to analyse · tap to see why", fontSize = 12.sp, color = Palette.Red)
-        Status.OFFLINE -> Text("Waiting for connection", fontSize = 12.sp, color = t.text3)
-        Status.NO_KEY, Status.OFF -> Text("Not analysed", fontSize = 12.sp, color = t.text3)
+        Status.FAILED -> Text("Nie udało się przeanalizować · dotknij, aby zobaczyć powód", style = MaterialTheme.typography.bodySmall, color = cs.error)
+        Status.OFFLINE -> Text("Oczekiwanie na połączenie", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Status.NO_KEY, Status.OFF -> Text("Nieprzeanalizowano", style = MaterialTheme.typography.bodySmall, color = cs.outline)
         else -> {}
     }
 }
 
-/** A capture in the library grid. */
+/** Karta notatki / nagrania w stylu Google Keep i Dyktafonu Google (Material Design 3, zaokrąglone rogi 20 dp). */
 @Composable
-fun CaptureCard(card: Card, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val t = LocalTones.current
-    val ctxH = androidx.compose.ui.platform.LocalContext.current
+fun CaptureCard(
+    card: Card,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    tasks: List<PlanItem> = emptyList(),
+    onToggleTask: ((PlanItem) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ctxH = LocalContext.current
     val shape = RoundedCornerShape(Dimens.RadiusM)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(t.card)
-            .then(if (selected) Modifier.border(2.dp, Palette.Red, shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = { Haptics.shortcut(ctxH, "long-press"); onLongClick() })
+    val containerColor = if (selected) cs.secondaryContainer.copy(alpha = 0.55f) else LocalTones.current.card
+    val borderStroke = if (selected) BorderStroke(2.dp, cs.primary) else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f))
+
+    Surface(
+        shape = shape,
+        color = containerColor,
+        border = borderStroke,
+        tonalElevation = if (selected) 4.dp else 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { Haptics.shortcut(ctxH, "long-press"); onLongClick() },
+            ),
     ) {
-        when (card.type) {
-            TYPE_IMAGE -> card.file?.let {
-                // Tall screenshots are cut at the top portion, like a preview, so the text below stays readable.
-                CaptureImage(it, 480, Modifier.fillMaxWidth().height(240.dp), crop = true)
-            }
-            // A shared link with a public preview picture shows it, like a link card in a chat.
-            else -> {
-                // A link's preview picture, like a link card in a chat.
-                com.craft.capturespace.data.Meta.link(card.meta)?.takeIf { it.ok }?.image?.takeIf { java.io.File(it).exists() }?.let {
-                    CaptureImage(it, 480, Modifier.fillMaxWidth().height(150.dp), crop = true)
+        Column {
+            when (card.type) {
+                TYPE_IMAGE -> card.file?.let {
+                    CaptureImage(it, 520, Modifier.fillMaxWidth().heightIn(max = 220.dp), crop = true)
                 }
-                // A document's first page (or its own thumbnail), shown whole like a sheet of paper.
-                com.craft.capturespace.data.Meta.doc(card.meta)?.cover?.takeIf { java.io.File(it).exists() }?.let {
-                    Box(Modifier.fillMaxWidth().height(170.dp).background(t.card2).padding(top = 14.dp, start = 14.dp, end = 14.dp), contentAlignment = Alignment.TopCenter) {
-                        CaptureImage(it, 480, Modifier.fillMaxHeight().clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)), crop = false)
+                else -> {
+                    Meta.link(card.meta)?.takeIf { it.ok }?.image?.takeIf { File(it).exists() }?.let {
+                        CaptureImage(it, 520, Modifier.fillMaxWidth().height(150.dp), crop = true)
+                    }
+                    Meta.doc(card.meta)?.cover?.takeIf { File(it).exists() }?.let {
+                        Box(
+                            Modifier.fillMaxWidth().height(160.dp).background(cs.surfaceContainer).padding(top = 12.dp, start = 14.dp, end = 14.dp),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            CaptureImage(it, 480, Modifier.fillMaxHeight().clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)), crop = false)
+                        }
                     }
                 }
             }
-        }
-        // As in the original's grid: a picture alone, or its title and text below it; voice and
-        // notes as text, voice with a small waveform and its length at the bottom. Only states
-        // that need attention (analysing, failed, offline) are shown; no date or "not analysed".
-        val body = when {
-            // Documents and links show their summary (or nothing while it is made), not the raw text.
-            card.meta != null && (com.craft.capturespace.data.Meta.doc(card.meta) != null || com.craft.capturespace.data.Meta.link(card.meta) != null) ->
-                card.summary.ifBlank {
-                    // The shared text, unless it is only the link itself (the source line names the site).
-                    com.craft.capturespace.data.Meta.link(card.meta)?.let { l -> card.note.trim().takeIf { it != l.url && it != l.finalUrl }?.take(300) } ?: ""
+
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                // Wiersz nagłówkowy z ikoną typu, wyraźną datą/godziną oraz szybkim usuwaniem
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    val typeIcon = when (card.type) {
+                        TYPE_VOICE -> Ico.Mic
+                        TYPE_IMAGE -> Ico.Image
+                        else -> Ico.Note
+                    }
+                    Box(
+                        Modifier.size(26.dp).clip(CircleShape).background(cs.primaryContainer.copy(alpha = 0.7f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(typeIcon, cs.onPrimaryContainer, 14.dp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = fullDateTimeLabel(ctxH, card.created),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onDelete != null && !selected) {
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = "Usuń notatkę") {
+                                Haptics.tap(ctxH)
+                                onDelete()
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Ico.Trash, cs.outline, 17.dp)
+                        }
+                    }
                 }
-            card.type == "note" -> card.note
-            card.summary.isNotBlank() -> card.summary
-            else -> card.note
-        }
-        val showTitle = card.type == TYPE_VOICE || card.title.isNotBlank()
-        val showStatus = card.status in setOf(Status.PENDING, Status.PROCESSING, Status.UPDATING, Status.FAILED, Status.OFFLINE)
-        if (showTitle || body.isNotBlank() || showStatus || card.type != TYPE_IMAGE) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                if (showTitle) {
-                    Text(card.displayTitle, fontSize = 15.sp, color = t.text, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+
+                Spacer(Modifier.height(8.dp))
+
+                val body = when {
+                    card.meta != null && (Meta.doc(card.meta) != null || Meta.link(card.meta) != null) ->
+                        card.summary.ifBlank {
+                            Meta.link(card.meta)?.let { l -> card.note.trim().takeIf { it != l.url && it != l.finalUrl }?.take(300) } ?: ""
+                        }
+                    card.summary.isNotBlank() -> card.summary
+                    else -> card.note
                 }
-                if (body.isNotBlank()) {
-                    if (showTitle) Spacer(Modifier.height(6.dp))
-                    Text(body, fontSize = 14.sp, color = if (showTitle) t.text2 else t.text, maxLines = if (card.type == "note") 8 else 3, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
+
+                Text(
+                    text = card.displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (body.isNotBlank() && body.trim() != card.displayTitle.trim()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                val link = com.craft.capturespace.data.Meta.link(card.meta)
-                val doc = com.craft.capturespace.data.Meta.doc(card.meta)
-                val source = doc?.let { d -> listOfNotNull(d.label, d.pages?.let { com.craft.capturespace.data.Meta.count(it, d.unit) }).joinToString(" · ") }
-                    ?: link?.let { l -> if (l.failed) "${l.site ?: l.host} · Preview not available" else l.site ?: l.host }
+
+                val link = Meta.link(card.meta)
+                val doc = Meta.doc(card.meta)
+                val source = doc?.let { d -> listOfNotNull(d.label, d.pages?.let { Meta.count(it, d.unit) }).joinToString(" · ") }
+                    ?: link?.let { l -> if (l.failed) "${l.site ?: l.host} · Podgląd niedostępny" else l.site ?: l.host }
                 if (source != null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(source, fontSize = 12.sp, color = t.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(source, style = MaterialTheme.typography.bodySmall, color = cs.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+
+                // Pigułka nagrania w stylu Dyktafonu Google
                 if (card.type == TYPE_VOICE) {
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Waveform(seed = card.id, modifier = Modifier.width(22.dp).height(14.dp), color = t.text)
-                        Spacer(Modifier.width(8.dp))
-                        Text(durationLabel(card.durationMs), fontSize = 13.sp, color = t.text, fontWeight = FontWeight.Medium)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = cs.secondaryContainer.copy(alpha = 0.6f),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Ico.Play, cs.primary, 14.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Waveform(seed = card.id, modifier = Modifier.width(36.dp).height(14.dp), color = cs.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                durationLabel(card.durationMs),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSecondaryContainer,
+                            )
+                        }
                     }
                 }
-                if (showStatus) { Spacer(Modifier.height(6.dp)); StatusLine(card) }
+
+                // Lista przypomnień / zadań do odhaczenia bezpośrednio na karcie notatki
+                if (tasks.isNotEmpty() && onToggleTask != null) {
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                    Spacer(Modifier.height(6.dp))
+                    tasks.take(4).forEach { task ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { Haptics.tap(ctxH); onToggleTask(task) }
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = task.done,
+                                onCheckedChange = { Haptics.tap(ctxH); onToggleTask(task) },
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = task.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (task.done) cs.outline else cs.onSurface,
+                                textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                if (card.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        card.tags.take(4).forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = cs.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = "#$tag",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val showStatus = card.status in setOf(Status.PENDING, Status.PROCESSING, Status.UPDATING, Status.FAILED, Status.OFFLINE)
+                if (showStatus) {
+                    Spacer(Modifier.height(8.dp))
+                    StatusLine(card)
+                }
             }
         }
     }
 }
 
-/**
- * Decorative bars for a voice card (the recording's own levels aren't stored). Bars follow the
- * original's spectrum resources: 2 dp wide, rounded, half-height between 1 dp and 16 dp.
- */
 @Composable
-fun Waveform(seed: Long, modifier: Modifier = Modifier, color: Color = LocalTones.current.text2) {
+fun Waveform(seed: Long, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
     Canvas(modifier) {
         val bar = Dimens.SpectrumBar.toPx()
         val maxHalf = minOf(Dimens.SpectrumMaxHalf.toPx(), size.height / 2)
-        val minHalf = 1.dp.toPx()
+        val minHalf = 1.5.dp.toPx()
         val n = maxOf(1, (size.width / (bar * 2)).toInt())
         val gap = size.width / n
         var x = seed * 2654435761L
@@ -431,50 +648,74 @@ fun Waveform(seed: Long, modifier: Modifier = Modifier, color: Color = LocalTone
 }
 
 @Composable
-fun EmptyState(title: String, message: String, modifier: Modifier = Modifier) {
-    val t = LocalTones.current
-    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        DotText(title, dot = 4.dp, color = t.text3)
+fun EmptyState(title: String, message: String, modifier: Modifier = Modifier, icon: Ico = Ico.Note) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(68.dp).clip(CircleShape).background(cs.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, cs.onPrimaryContainer, 30.dp)
+        }
         Spacer(Modifier.height(16.dp))
-        Text(message, color = t.text3, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = cs.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = cs.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
-/**
- * Prominent disclosure shown before the person is sent to turn on the accessibility service
- * (Google Play's accessibility API policy).
- */
 const val A11Y_DISCLOSURE =
-    "Open Essential uses Android's Accessibility service to stand in for a capture key. With it on, the app:\n" +
-        "• watches only the volume-down key, to detect a double-press or a hold (other keys are ignored);\n" +
-        "• notes the name of the app on screen, so a capture can say where it came from;\n" +
-        "• takes a picture of the screen only when you trigger a capture;\n" +
-        "• shows the optional floating capture button.\n" +
-        "It doesn't read what you type, doesn't act on other apps, and keeps everything on this phone. " +
-        "A capture is sent to the AI service only when it's analysed, using your own AI key."
+    "Open Essential korzysta z usługi ułatwień dostępu Androida, aby obsługiwać szybkie skróty przycisków. Gdy usługa jest włączona, aplikacja:\n" +
+        "• reaguje wyłącznie na przycisk ściszania, wykrywając dwukrotne naciśnięcie lub przytrzymanie (inne klawisze są ignorowane);\n" +
+        "• zapisuje nazwę aktualnie otwartej aplikacji jako źródło zrzutu;\n" +
+        "• wykonuje zrzut ekranu wyłącznie wtedy, gdy sam wywołasz skrót;\n" +
+        "• wyświetla opcjonalny pływający przycisk.\n" +
+        "Aplikacja nie odczytuje wpisywanego tekstu ani zawartości ekranu w tle. Wszystkie notatki i modele AI działają lokalnie na tym telefonie."
 
 @Composable
 fun A11yDisclosureDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
-    val t = LocalTones.current
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = t.card,
-        title = { Text("Use of the Accessibility service", color = t.text) },
-        text = { Text(A11Y_DISCLOSURE, color = t.text2, fontSize = 14.sp) },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onAccept) { Text("Agree and open settings", color = t.text) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Not now", color = t.text2) } },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("Korzystanie z usługi ułatwień dostępu") },
+        text = { Text(A11Y_DISCLOSURE, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            TextButton(onClick = onAccept) { Text("Akceptuję, otwórz ustawienia") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Nie teraz") }
+        },
     )
 }
 
 @Composable
-fun AiHint(text: String = "The information may contain some inaccuracies. Please double check details.") {
-    val t = LocalTones.current
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.YellowTint).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+fun AiHint(text: String = "Podsumowanie wygenerowane lokalnie przez AI — warto sprawdzić istotne szczegóły.") {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cs.secondaryContainer.copy(alpha = 0.5f),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Icon(Ico.Sparkle, Palette.Yellow, 16.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 12.sp, color = t.text2)
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ico.Sparkle, cs.primary, 18.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer)
+        }
     }
 }

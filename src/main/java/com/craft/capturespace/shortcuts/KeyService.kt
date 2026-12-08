@@ -163,7 +163,7 @@ class KeyService : AccessibilityService(), SharedPreferences.OnSharedPreferenceC
     /** Saves what is on the screen as a capture (Android 11 and later). */
     fun captureScreen(delayMs: Long) {
         if (Build.VERSION.SDK_INT < 30) {
-            toast("Screen capture needs Android 11 or later. Use the share menu instead.")
+            toast("Zrzut ekranu wymaga systemu Android 11 lub nowszego. Użyj menu udostępniania.")
             return
         }
         val source = appLabel(lastApp)
@@ -173,14 +173,14 @@ class KeyService : AccessibilityService(), SharedPreferences.OnSharedPreferenceC
                     val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
                     val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
                     result.hardwareBuffer.close()
-                    if (bmp == null) { toast("Couldn't capture the screen"); return }
+                    if (bmp == null) { toast("Nie udało się przechwycić ekranu"); return }
                     val ctx = applicationContext
                     App.instance.scope.launch { Importer.bitmap(ctx, bmp, source) }
-                    toast("Captured to Open Essential")
+                    toast("Zapisano w Open Essential")
                 }
 
                 override fun onFailure(errorCode: Int) {
-                    toast(if (errorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) "Too fast, try again in a moment" else "Couldn't capture the screen ($errorCode)")
+                    toast(if (errorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) "Za szybko, spróbuj ponownie za chwilę" else "Nie udało się przechwycić ekranu ($errorCode)")
                 }
             })
         }, delayMs)
@@ -237,7 +237,7 @@ class KeyService : AccessibilityService(), SharedPreferences.OnSharedPreferenceC
             }
             true
         }
-        v.contentDescription = "Capture. Tap for options, hold to capture the screen."
+        v.contentDescription = "Szybkie przechwytywanie. Dotknij, aby otworzyć menu, przytrzymaj, aby zapisać ekran."
         wm.addView(v, lp)
         floating = v
     }
@@ -247,19 +247,22 @@ class KeyService : AccessibilityService(), SharedPreferences.OnSharedPreferenceC
         floating = null
     }
 
-    /** The floating button: a dark disc with a 3x3 dot mark. */
+    /** Pływający przycisk w stylu Material 3 (zaokrąglony z ikoną dodawania). */
     private class DotButton(ctx: Context) : View(ctx) {
-        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(230, 28, 28, 28) }
-        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(242, 242, 242) }
-        private val red = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(215, 25, 33) }
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(11, 87, 208) }
+        private val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            strokeWidth = 6f * resources.displayMetrics.density / 2.5f
+            strokeCap = Paint.Cap.ROUND
+            style = Paint.Style.STROKE
+        }
         override fun onDraw(c: Canvas) {
             val w = width.toFloat()
-            c.drawCircle(w / 2, w / 2, w / 2, bg)
-            val step = w / 6f
-            for (r in 0..2) for (col in 0..2) {
-                val p = if (r == 2 && col == 2) red else dot
-                c.drawCircle(w / 2 + (col - 1) * step, w / 2 + (r - 1) * step, w / 22f, p)
-            }
+            val r = w * 0.34f
+            c.drawRoundRect(0f, 0f, w, w, r, r, bg)
+            val arm = w * 0.22f
+            c.drawLine(w / 2 - arm, w / 2, w / 2 + arm, w / 2, fg)
+            c.drawLine(w / 2, w / 2 - arm, w / 2, w / 2 + arm, fg)
         }
     }
 

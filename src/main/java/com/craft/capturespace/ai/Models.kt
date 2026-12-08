@@ -35,18 +35,18 @@ sealed class ModelState {
 object Models {
     /** Qwen3.5-0.8B (Apache 2.0), Q4_K_M quantisation by Unsloth. Paired with [VISION]. */
     val ANALYSIS = ModelFile(
-        "Qwen3.5-0.8B-Q4_K_M.gguf", "Qwen3.5-0.8B: reads text and pictures, writes notes",
+        "Qwen3.5-0.8B-Q4_K_M.gguf", "Qwen3.5-0.8B: analizuje tekst i obrazy, tworzy podsumowania i zadania",
         "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
         532_517_120L, "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
     )
     /** The vision projector that belongs to Qwen3.5-0.8B (its upstream file name is generic). */
     val VISION = ModelFile(
-        "mmproj-F16.gguf", "Qwen3.5-0.8B vision projector: lets it see pictures",
+        "mmproj-F16.gguf", "Projektor wizyjny Qwen3.5-0.8B: umożliwia analizę zdjęć i zrzutów ekranu",
         "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-F16.gguf",
         204_987_232L, "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453"
     )
     val SPEECH = ModelFile(
-        "ggml-small-q5_1.bin", "Whisper small: turns speech into text",
+        "ggml-small-q5_1.bin", "Whisper small: zamienia mowę na tekst (obsługuje język polski)",
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
         190_085_487L, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
     )
@@ -88,26 +88,26 @@ object Models {
                 }
                 val m = ALL.firstOrNull { it.name == name } ?: ALL.firstOrNull { it.bytes == size }
                 when {
-                    m == null -> "\"${name ?: "That file"}\" isn't one of the three model files."
-                    size >= 0 && size != m.bytes -> "${m.name} has the wrong size ($size bytes, expected ${m.bytes})."
-                    dir(ctx).usableSpace < m.bytes + 50_000_000L -> "Not enough free space on this phone for ${m.name}."
+                    m == null -> "„${name ?: "Wybrany plik"}” nie jest jednym z trzech wymaganych plików modeli."
+                    size >= 0 && size != m.bytes -> "${m.name} ma nieprawidłowy rozmiar ($size B, oczekiwano ${m.bytes} B)."
+                    dir(ctx).usableSpace < m.bytes + 50_000_000L -> "Za mało wolnego miejsca w pamięci telefonu dla pliku ${m.name}."
                     else -> {
                         cancel(m)
                         state[m.name] = ModelState.Verifying
                         val tmp = File(dir(ctx), m.name + ".import")
                         cr.openInputStream(uri)!!.use { i -> FileOutputStream(tmp).use { o -> i.copyTo(o, 1 shl 20) } }
                         when {
-                            tmp.length() != m.bytes -> { tmp.delete(); state[m.name] = ModelState.Failed("Imported file had the wrong size."); "${m.name}: wrong size, not kept." }
-                            sha256(tmp) != m.sha256 -> { tmp.delete(); state[m.name] = ModelState.Failed("Imported file didn't match its SHA-256."); "${m.name}: damaged or a different file, not kept." }
+                            tmp.length() != m.bytes -> { tmp.delete(); state[m.name] = ModelState.Failed("Zaimportowany plik ma nieprawidłowy rozmiar."); "${m.name}: nieprawidłowy rozmiar, plik odrzucony." }
+                            sha256(tmp) != m.sha256 -> { tmp.delete(); state[m.name] = ModelState.Failed("Suma kontrolna SHA-256 zaimportowanego pliku się nie zgadza."); "${m.name}: uszkodzony lub inny plik, odrzucono." }
                             else -> {
                                 val f = file(ctx, m); f.delete(); part(ctx, m).delete()
-                                if (!tmp.renameTo(f)) { tmp.delete(); "${m.name} couldn't be saved." }
-                                else { setVerified(m, f.lastModified()); state[m.name] = ModelState.Ready; onReady(ctx); "${m.name} imported and verified." }
+                                if (!tmp.renameTo(f)) { tmp.delete(); "Nie udało się zapisać pliku ${m.name}." }
+                                else { setVerified(m, f.lastModified()); state[m.name] = ModelState.Ready; onReady(ctx); "Zaimportowano i zweryfikowano ${m.name}." }
                             }
                         }
                     }
                 }
-            } catch (e: Exception) { "Import failed: ${e.message ?: e.javaClass.simpleName}" }
+            } catch (e: Exception) { "Błąd importu: ${e.message ?: e.javaClass.simpleName}" }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onDone(msg) }
         }
     }
@@ -132,12 +132,12 @@ object Models {
                 val f = file(ctx, m)
                 state[m.name] = when {
                     !f.exists() -> ModelState.Missing
-                    f.length() != m.bytes -> ModelState.Failed("Wrong size; delete it and download again.")
+                    f.length() != m.bytes -> ModelState.Failed("Nieprawidłowy rozmiar; usuń plik i pobierz ponownie.")
                     verifiedStamp(m) == f.lastModified() -> ModelState.Ready
                     else -> {
                         state[m.name] = ModelState.Verifying
                         if (sha256(f) == m.sha256) { setVerified(m, f.lastModified()); ModelState.Ready }
-                        else ModelState.Failed("The file is damaged; delete it and download again.")
+                        else ModelState.Failed("Plik jest uszkodzony; usuń go i pobierz ponownie.")
                     }
                 }
             }
@@ -157,7 +157,7 @@ object Models {
             state[m.name] = try {
                 fetch(ctx, m)
             } catch (e: Exception) {
-                ModelState.Failed(if (e is kotlinx.coroutines.CancellationException) "Cancelled." else "Download failed. Check your connection and try again.")
+                ModelState.Failed(if (e is kotlinx.coroutines.CancellationException) "Anulowano." else "Pobieranie nie powiodło się. Sprawdź połączenie z internetem i spróbuj ponownie.")
             }
         }
         DownloadService.start(ctx.applicationContext)
@@ -192,18 +192,18 @@ object Models {
     }
 
     private suspend fun fetch(ctx: Context, m: ModelFile): ModelState {
-        if (App.instance.settings.modelsWifiOnly && !onUnmeteredNetwork(ctx)) return ModelState.Failed("Waiting for Wi-Fi. Turn off \"Wi-Fi only\" to use mobile data.")
+        if (App.instance.settings.modelsWifiOnly && !onUnmeteredNetwork(ctx)) return ModelState.Failed("Oczekiwanie na Wi-Fi. Wyłącz opcję „Tylko przez Wi-Fi”, aby pobrać przez dane komórkowe.")
         val part = part(ctx, m)
         if (part.length() > m.bytes) part.delete()
         val need = m.bytes - part.length()
-        if (dir(ctx).usableSpace < need + 50_000_000L) return ModelState.Failed("Not enough free space on this phone.")
+        if (dir(ctx).usableSpace < need + 50_000_000L) return ModelState.Failed("Za mało wolnego miejsca w pamięci telefonu.")
         if (need > 0) {
             val c = URL(m.url).openConnection() as HttpURLConnection
             c.connectTimeout = 20_000; c.readTimeout = 30_000
             if (part.length() > 0) c.setRequestProperty("Range", "bytes=${part.length()}-")
             val code = c.responseCode
             val append = code == 206
-            if (code != 200 && code != 206) { c.disconnect(); return ModelState.Failed("The download server answered $code. Try again later.") }
+            if (code != 200 && code != 206) { c.disconnect(); return ModelState.Failed("Serwer pobierania odpowiedział kodem $code. Spróbuj ponownie później.") }
             if (!append) part.delete()
             c.inputStream.use { input ->
                 FileOutputStream(part, append).use { out ->
@@ -223,10 +223,10 @@ object Models {
             c.disconnect()
         }
         state[m.name] = ModelState.Verifying
-        if (part.length() != m.bytes) return ModelState.Failed("The download was incomplete. Tap Download to continue.")
-        if (sha256(part) != m.sha256) { part.delete(); return ModelState.Failed("The download was damaged and was removed. Tap Download to try again.") }
+        if (part.length() != m.bytes) return ModelState.Failed("Pobieranie niekompletne. Dotknij Pobierz, aby kontynuować.")
+        if (sha256(part) != m.sha256) { part.delete(); return ModelState.Failed("Pobrany plik był uszkodzony i został usunięty. Dotknij Pobierz, aby spróbować ponownie.") }
         val f = file(ctx, m)
-        if (!part.renameTo(f)) return ModelState.Failed("The file couldn't be saved.")
+        if (!part.renameTo(f)) return ModelState.Failed("Nie udało się zapisać pliku modelu.")
         setVerified(m, f.lastModified())
         state[m.name] = ModelState.Ready
         onReady(ctx)
